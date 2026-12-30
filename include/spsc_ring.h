@@ -3,14 +3,15 @@
 
 #include <atomic>
 #include <array>
-#include <cassert>
-#include <new>  // std::hardware_destructive_interference_size
+#include <cstddef>
 
 template <typename T, std::size_t Capacity>
 class SpscRing {
     static_assert(Capacity >= 2 && (Capacity & (Capacity - 1)) == 0, "Capacity must be a power of two");
     static constexpr std::size_t kMask = Capacity - 1;
-    static constexpr std::size_t kLine = std::hardware_destructive_interference_size;
+    // As in the other rings: covers Apple silicon's 128-byte lines and the
+    // pairs of 64-byte lines x86 prefetches.
+    static constexpr std::size_t kLine = 128;
 
 public:
     bool push(const T& value) noexcept {
