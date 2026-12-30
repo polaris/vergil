@@ -260,7 +260,7 @@ Was der Reihe nach da ist, geht sofort in den Ring. Gewartet wird nur hinter ein
 **Worauf achten**
 - Zwei Dinge gehen an den Audiothread: die Frames und ein kurzer Bericht „Position `first` ist zum Zeitpunkt `t` fällig“. Beide nehmen einen Ring ohne Lock.
 - `writePosition()` zählt alle Frames seit dem Anfang. Nur deshalb benennt ein Bericht eine Stelle eindeutig.
-- Passt ein Paket nicht in den Ring, kündigt `restartPending_` dem Audiothread eine neue Zeitachse an.
+- Passt ein Paket nicht in den Ring, kündigt `restartPending_` dem Audiothread eine neue Zeitachse an. Der wirft dann weg, was von der alten noch im Ring liegt.
 
 **Frage:** Für ein verlorenes Paket schreibt `conceal` (nächster Schritt) Stille in den Ring. Warum bekommt sie keinen eigenen Bericht?
 
@@ -365,6 +365,7 @@ Hier kommen die Berichte aus Station 10 an.
 **Worauf achten**
 - Der Ablauf ist immer gleich: Fehler messen (`timingError`), Regelkreis fragen (`loop_.update`), umrechnen (`resampler_.process`), Lautstärke (`gain_.apply`).
 - Ohne Uhr kein Ton. Solange keine Abbildung da ist, hält der Empfänger nur die neuesten Frames bereit und spielt Stille.
+- Beginnt eine neue Zeitachse (`restart`), wirft `skipTo` weg, was von der alten noch im Ring liegt. Für diese Frames gibt es keinen Zeitpunkt mehr.
 - Der Resampler liest direkt aus dem Ring. Erst `commitRead` gibt den Platz für den Empfangsthread frei.
 
 **Frage:** Warum zählt `timingError` (nächster Schritt) am Ende noch `resampler_.inputDistance()` dazu?

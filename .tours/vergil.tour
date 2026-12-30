@@ -118,7 +118,7 @@
       "line": 289,
       "pattern": "void StreamAssembler::deliver\\(",
       "title": "10 · In den Ring",
-      "description": "*Antwort zu 9:* Es wird als Duplikat gezählt und verworfen. `hold` hat das ersetzte Paket unter derselben Nummer eingetragen, also liefert `has()` für das Original `true`.\n\n---\n\n**Worauf achten**\n- Zwei Dinge gehen an den Audiothread: die Frames und ein kurzer Bericht „Position `first` ist zum Zeitpunkt `t` fällig“. Beide nehmen einen Ring ohne Lock.\n- `writePosition()` zählt alle Frames seit dem Anfang. Nur deshalb benennt ein Bericht eine Stelle eindeutig.\n- Passt ein Paket nicht in den Ring, kündigt `restartPending_` dem Audiothread eine neue Zeitachse an.\n\n**Frage:** Für ein verlorenes Paket schreibt `conceal` (nächster Schritt) Stille in den Ring. Warum bekommt sie keinen eigenen Bericht?\n\n*Handbuch: Kapitel 7, Abschnitt „In den Ring“.*"
+      "description": "*Antwort zu 9:* Es wird als Duplikat gezählt und verworfen. `hold` hat das ersetzte Paket unter derselben Nummer eingetragen, also liefert `has()` für das Original `true`.\n\n---\n\n**Worauf achten**\n- Zwei Dinge gehen an den Audiothread: die Frames und ein kurzer Bericht „Position `first` ist zum Zeitpunkt `t` fällig“. Beide nehmen einen Ring ohne Lock.\n- `writePosition()` zählt alle Frames seit dem Anfang. Nur deshalb benennt ein Bericht eine Stelle eindeutig.\n- Passt ein Paket nicht in den Ring, kündigt `restartPending_` dem Audiothread eine neue Zeitachse an. Der wirft dann weg, was von der alten noch im Ring liegt.\n\n**Frage:** Für ein verlorenes Paket schreibt `conceal` (nächster Schritt) Stille in den Ring. Warum bekommt sie keinen eigenen Bericht?\n\n*Handbuch: Kapitel 7, Abschnitt „In den Ring“.*"
     },
     {
       "file": "streaming/stream_assembler.cpp",
@@ -167,11 +167,11 @@
       "line": 43,
       "pattern": "void Playback::play\\(",
       "title": "15 · Der Callback der Wiedergabe",
-      "description": "*Antwort zu 14:* Es rechnet aus den beiden letzten Berichten weiter. Fällig ist dann ein Frame, den es im Ring noch gar nicht gibt. Der Ring läuft leer, `play` beginnt von vorn, und der Regelkreis wartet still, bis wieder Pakete da sind.\n\n---\n\n**Worauf achten**\n- Der Ablauf ist immer gleich: Fehler messen (`timingError`), Regelkreis fragen (`loop_.update`), umrechnen (`resampler_.process`), Lautstärke (`gain_.apply`).\n- Ohne Uhr kein Ton. Solange keine Abbildung da ist, hält der Empfänger nur die neuesten Frames bereit und spielt Stille.\n- Der Resampler liest direkt aus dem Ring. Erst `commitRead` gibt den Platz für den Empfangsthread frei.\n\n**Frage:** Warum zählt `timingError` (nächster Schritt) am Ende noch `resampler_.inputDistance()` dazu?\n\n*Handbuch: Kapitel 8, Abschnitt „Wenn etwas schiefgeht“.*"
+      "description": "*Antwort zu 14:* Es rechnet aus den beiden letzten Berichten weiter. Fällig ist dann ein Frame, den es im Ring noch gar nicht gibt. Der Ring läuft leer, `play` beginnt von vorn, und der Regelkreis wartet still, bis wieder Pakete da sind.\n\n---\n\n**Worauf achten**\n- Der Ablauf ist immer gleich: Fehler messen (`timingError`), Regelkreis fragen (`loop_.update`), umrechnen (`resampler_.process`), Lautstärke (`gain_.apply`).\n- Ohne Uhr kein Ton. Solange keine Abbildung da ist, hält der Empfänger nur die neuesten Frames bereit und spielt Stille.\n- Beginnt eine neue Zeitachse (`restart`), wirft `skipTo` weg, was von der alten noch im Ring liegt. Für diese Frames gibt es keinen Zeitpunkt mehr.\n- Der Resampler liest direkt aus dem Ring. Erst `commitRead` gibt den Platz für den Empfangsthread frei.\n\n**Frage:** Warum zählt `timingError` (nächster Schritt) am Ende noch `resampler_.inputDistance()` dazu?\n\n*Handbuch: Kapitel 8, Abschnitt „Wenn etwas schiefgeht“.*"
     },
     {
       "file": "receiver/playback.cpp",
-      "line": 125,
+      "line": 128,
       "pattern": "std::optional<double> Playback::timingError\\(",
       "title": "15b · Die Frage bei jedem Callback",
       "description": "Drei Zeilen tragen alles: Wann ist dieser Callback zu **hören** (`heardLocal_`)? Welche Masterzeit ist das (`heardMaster_`)? Welcher Frame wäre dann dran (`framesAhead`)?\n\nDie Ausgabelatenz gehört dazu. Vom Callback bis zum Schall vergeht bei jedem Gerät eine andere Zeit, und nur wer sie kennt, trifft den Zeitpunkt. Station 20 misst sie.\n\n*Handbuch: Kapitel 8, Abschnitt „Die Frage bei jedem Callback“.*"

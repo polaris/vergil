@@ -26,7 +26,7 @@ Ist nichts angegeben, entsteht ein Release-Build mit Link-Time-Optimierung. Das 
 
 == Unit-Tests <kap-werkzeuge-tests>
 
-161 Tests prüfen die Bausteine ohne Netz und ohne Soundkarte. Möglich ist das, weil diese Klassen Zeit und Daten als Argumente bekommen. Ein vertauschtes Paket nachzustellen kostet zwei Zeilen, der Rest prüft das Ergebnis:
+162 Tests prüfen die Bausteine ohne Netz und ohne Soundkarte. Möglich ist das, weil diese Klassen Zeit und Daten als Argumente bekommen. Ein vertauschtes Paket nachzustellen kostet zwei Zeilen, der Rest prüft das Ergebnis:
 
 #auszug("tests/test_stream_assembler.cpp", "TEST_CASE(\"swapped packets are put back in order\"", davor: 1)
 
@@ -70,6 +70,7 @@ Der Test schlägt fehl, wenn Pakete fehlen, ein Ring leerläuft, sich ein Empfä
     [Verluste in Bündeln, 25 s], [109 Pakete verloren], [29 verloren, 79 repariert],
     [Empfänger 300 ms angehalten], [3 Neuausrichtungen, über 10 s bis zu 2,7 ms daneben], [keine Neuausrichtung, höchstens 0,35 ms],
     [Sender 300 ms angehalten], [bis zu 3,3 ms daneben], [höchstens 0,21 ms],
+    [Sender neu gestartet, 550 ms Latenz], [350 ms lang Ton zur falschen Zeit], [kein falscher Ton],
     [Kalibrierung, zwei virtuelle Räume mit 30 ms Unterschied], [], [30,16 ms gemessen, Streuung 0,05–0,06 ms],
     [ThreadSanitizer: alle Tests und Smoke-Test], [], [kein Bericht],
   ),

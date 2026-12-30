@@ -56,6 +56,7 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
     [F11], [Auf einem stark belasteten Rechner scheitert der Smoke-Test.], [Ursache ist der Rechner; der Test warnt bei Last.], [dokumentiert],
     [F12], [Unter PulseAudio gingen beim Start Pakete verloren, solange das Gerät noch keine Callbacks lieferte.], [Noch nicht untersucht.], [offen],
     [F13], [Unter Windows machte ein Makro aus `windows.h` ein `std::max` unbrauchbar, und das Projekt ließ sich nicht bauen.], [`NOMINMAX` für das ganze Projekt. Die CI hat es gefunden.], [behoben],
+    [F14], [Startete der Sender neu oder lief der Ring über, spielte der Empfänger Reste des alten Stroms nach der neuen Zeitachse.], [Wegwerfen, was vor der neuen Zeitachse liegt.], [behoben],
   ),
   caption: [Funde während der Entwicklung.],
 ) <tab-funde>

@@ -11,7 +11,7 @@
 struct NetReport {
     double t = 0.0;             // the packet's stamp: master time, seconds since the steady epoch
     std::uint64_t k = 0;        // ring position of the packet's first frame
-    bool restart = false;       // a new stream: earlier reports no longer apply
+    bool restart = false;       // a new timeline: earlier reports and frames before k do not belong to it
 };
 
 // The stream's presentation times, as the audio thread sees them: which ring

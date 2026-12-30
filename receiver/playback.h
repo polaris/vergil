@@ -55,6 +55,7 @@ private:
     [[nodiscard]] double trackDeviceClock(ma_uint32 frameCount, Clock::time_point now);
     [[nodiscard]] std::optional<double> timingError(double tD, const std::optional<ClockMapping>& mapping);
     void startOver();
+    void skipTo(std::uint64_t k);
     void trackHeadroom(std::int64_t headroom, ma_uint32 frameCount);
     void publishLoop();
     void playSilence(std::int16_t* output, ma_uint32 frameCount) const;

@@ -503,7 +503,7 @@ Hier kommen die Berichte aus Station 10 an.
 
 #wo("receiver/playback.cpp", "void Playback::play(")
 
-#auszug("receiver/playback.cpp", "void Playback::play(", markiert: ("timingError(t, mapping);", "loop_.update(", "resampler_.process(", "gain_.apply("))
+#auszug("receiver/playback.cpp", "void Playback::play(", markiert: ("skipTo(report.k);", "timingError(t, mapping);", "loop_.update(", "resampler_.process(", "gain_.apply("))
 
 #vorab[Die eigentliche Frage stellt `timingError`:]
 
@@ -513,6 +513,7 @@ Hier kommen die Berichte aus Station 10 an.
   [Drei Zeilen in `timingError` tragen alles: Wann ist dieser Callback zu *hören*? Welche Masterzeit ist das? Welcher Frame wäre dann dran?],
   [Die Ausgabelatenz gehört dazu. Vom Callback bis zum Schall vergeht bei jedem Gerät eine andere Zeit, und nur wer sie kennt, trifft den Zeitpunkt. Station 20 misst sie.],
   [Ohne Uhr kein Ton. Solange keine Abbildung da ist, hält der Empfänger nur die neuesten Frames bereit und spielt Stille.],
+  [Beginnt eine neue Zeitachse (`restart`), wirft `skipTo` weg, was von der alten noch im Ring liegt. Für diese Frames gibt es keinen Zeitpunkt mehr.],
   [Der Resampler liest direkt aus dem Ring. Erst `commitRead` gibt den Platz für den Empfangsthread frei.],
 )
 
@@ -767,7 +768,7 @@ Synchronität hört man erst, wenn sie fehlt. Die letzten drei Stationen zeigen,
 #auszug("tests/test_stream_assembler.cpp", "TEST_CASE(\"a missing packet becomes silence once patience runs out\"", markiert: ("rig.send({0, 2, 3, 4, 5});", "values({-1, 2, 3, 4, 5, 6})", "reports[1].k == 2 * kFrames"))
 
 #achten(
-  [Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle 161 Tests in wenigen Sekunden.],
+  [Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle 162 Tests in wenigen Sekunden.],
   [`rig.send({0, 2, 3, 4, 5})` ist der ganze Versuch: Paket 1 fehlt. Nach 15 ms wartet der Empfänger noch, nach 20 ms steht an seiner Stelle Stille (`-1`).],
   [Jedes Paket trägt seine Nummer als Ton. Am Inhalt des Rings sieht man deshalb, was wo gelandet ist.],
   [Geprüft wird auch die Zeitachse: Das Paket nach der Lücke steht genau zwei Pakete weit im Strom.],
