@@ -440,13 +440,14 @@ Der Ton liegt bereit. Jetzt muss jeder Frame den Lautsprecher zu seinem Zeitpunk
 
 #vorab[Darauf folgen Start, Sieb und Regelung:]
 
-#auszug("clocksync/servo.cpp", "// 2. seeding", bis: "state_.value = State::Locked;", markiert: ("std::min_element(", "a > legA_.threshold()", "consecutiveLarge_ >= 5", "current_->masterRef = predicted + gainP * e;", "current_->skew     += gainI * e;"))
+#auszug("clocksync/servo.cpp", "// 2. seeding", bis: "state_.value = State::Locked;", markiert: ("std::min_element(", "a > legA_.threshold()", "const double doubt", "consecutiveLarge_ >= 5", "current_->masterRef = predicted + gainP * e;", "current_->skew     += gainI * e;"))
 
 #achten(
   [*Start:* Von acht Messungen gewinnt die mit der kürzesten Laufzeit. Störungen verlängern einen Weg, sie verkürzen ihn nie. Die schnellste Messung ist also die am wenigsten gestörte.],
   [*Sieb:* Jede Richtung hat ihre eigene Schwelle. Am schädlichsten ist eine Messung, bei der nur ein Weg gestört war, und im Mittel beider Wege fiele sie kaum auf.],
+  [*Zweifel:* Dauerte eine Messung länger als die schnellste im Fenster, kann ihr Offset um genau so viel falsch sein (`doubt`). Vom Fehler zählt nur, was darüber hinausgeht.],
   [*Regelung:* Die Abbildung ist ein Punkt mit einer Steigung (`skew`). Jede Messung verschiebt beides ein wenig. Am Anfang sind die Schritte groß, mit der Zeit werden sie kleiner.],
-  [*Sprung:* Fünf Fehler über 1 ms hintereinander sind kein Rauschen. Dann beginnt der Servo von vorn.],
+  [*Sprung:* Fünf Fehler über 1 ms hintereinander, die keine Laufzeit erklärt, sind kein Rauschen. Dann beginnt der Servo von vorn.],
 )
 
 #probieren[Drehe den Vergleich in `std::min_element` um (`x.delay > y.delay`) und starte `the servo seeds from eight samples and picks the lowest delay`. Der Test scheitert.]
