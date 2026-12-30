@@ -89,7 +89,9 @@ Der Rechenaufwand war gering. Im Container brauchte der Sender etwa 4 % und ein 
 
 Bei jedem Push auf `main` und jedem Pull Request baut GitHub Actions auf Linux, macOS und Windows und lässt die Unit-Tests laufen. Unter Linux kommt eine Prüfung der installierten systemd-Units mit `systemd-analyze verify` dazu. Ein zweiter Auftrag wiederholt die Tests mit ThreadSanitizer: Die Zeiten eines geteilten Rechners sind für den Smoke-Test zu ungenau, aber Datenrennen zeigen sich trotzdem.
 
-#vorsicht[Bei Redaktionsschluss war dieser Ablauf geschrieben, aber noch nie gelaufen. Insbesondere der Build unter Windows ist unbestätigt.]
+Schon der erste Lauf fand einen Fehler, der sich nur unter Windows zeigte (F13 in @tab-funde).
+
+#vorsicht[Die CI spielt keinen Ton. Unter Windows sind damit Build und Unit-Tests belegt, aber nicht, dass Sender und Empfänger dort zusammenspielen.]
 
 #fragen(
   [Warum laufen im Smoke-Test alle Programme auf demselben Rechner?],

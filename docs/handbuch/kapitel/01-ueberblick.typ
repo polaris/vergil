@@ -23,7 +23,7 @@ Das Übertragen ist der leichte Teil. Schwierig ist der *selbe Augenblick*. Jede
 - *Lautstärke je Raum.* `vergil-ctl` listet alle Geräte und stellt ihre Lautstärke.
 - *Einmessen.* `vergil-calibrate` misst mit einem Mikrofon, wie viel Verzögerung ein Gerät hinzufügt, und zeigt, wie weit die Räume auseinanderliegen (@kap-kalibrierung).
 - *Als Dienst laufen.* Es gibt systemd-Units und kommentierte Konfigurationsdateien (@kap-betrieb).
-- *Drei Betriebssysteme.* Der Code ist für macOS, Linux und Windows geschrieben.
+- *Drei Betriebssysteme.* Der Code ist für macOS, Linux und Windows geschrieben. Die CI baut und testet ihn auf allen dreien (@kap-werkzeuge-ci).
 
 Was Vergil nicht kann, steht in @kap-ausblick: Es verschlüsselt nichts, es komprimiert nichts, und es ist mit 100 ms Verzögerung nicht für Live-Musiker gedacht, die sich selbst hören wollen.
 

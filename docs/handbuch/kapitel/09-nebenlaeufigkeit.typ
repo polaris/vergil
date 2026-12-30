@@ -75,7 +75,7 @@ Vergil wählt unter Linux die mittlere Stufe. Der Audiothread darüber soll Vorr
 
 == Nachweis
 
-Dass ein Programm ohne Locks richtig ist, sieht man ihm nicht an. Deshalb gibt es mit `VERGIL_SANITIZE_THREAD` einen Build, in dem ThreadSanitizer jeden Speicherzugriff überwacht. Tests und Smoke-Test liefen damit ohne einen einzigen Bericht (@kap-werkzeuge-messungen). Das ist kein Beweis, aber der stärkste praktische Hinweis, den es gibt.
+Dass ein Programm ohne Locks richtig ist, sieht man ihm nicht an. Deshalb gibt es mit `VERGIL_SANITIZE_THREAD` einen Build, in dem ThreadSanitizer jeden Speicherzugriff überwacht. Tests und Smoke-Test liefen damit ohne einen einzigen Bericht (@kap-werkzeuge-messungen). Das ist kein Beweis, aber der stärkste praktische Hinweis, den es gibt. Eine Lücke bleibt: Speicherbarrieren (`atomic_thread_fence`), wie sie der Seqlock benutzt, kennt ThreadSanitizer nicht. Deren Reihenfolge ist nur durch Nachdenken geprüft.
 
 #fragen(
   [Warum genügt dem Schreiber für seinen eigenen Zähler `memory_order_relaxed`?],
