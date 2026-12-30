@@ -13,8 +13,11 @@ public:
     // A callback further off than this (or two periods, if that is more) says
     // something about a busy host, not about the device's clock.
     static constexpr double kOutlierSeconds = 0.020;
-    // When all callbacks have been that far off for so long, it was no hiccup:
+    // The callbacks a stall held up all run at once when it ends, so they close
+    // in. When they keep their distance for so long instead, it was no hiccup:
     // the device lost or skipped audio, and its frames now lie elsewhere.
+    static constexpr double kSteadySeconds = 0.05;
+    // The same when they have been that far off for so long, whatever they do.
     static constexpr double kLostSeconds = 0.25;
     // No audio clock is further off its nominal rate, relative to it. The
     // receivers could not follow one either (RateLoop::Config::maxCorrection).
@@ -24,14 +27,17 @@ public:
     // `startBandwidth`, so a start-up disturbance (a burst of callbacks as a
     // device starts) settles in about a second rather than half a minute at
     // `bandwidth`. A changed bandwidth keeps the filter's state.
+    // `steadySeconds` is for times that do not come from a device.
     void configure(double bandwidth, ma_uint32 framesPerPeriod, double nominalRate,
-                   double startBandwidth = 0.0, double startSeconds = 0.0) {
+                   double startBandwidth = 0.0, double startSeconds = 0.0,
+                   double steadySeconds = kSteadySeconds) {
         framesPerPeriod_ = framesPerPeriod;
         nominalPeriod_ = static_cast<double>(framesPerPeriod) / nominalRate;
         bandwidth_ = bandwidth;
         startBandwidth_ = startBandwidth > 0.0 ? startBandwidth : bandwidth;
         startFrames_ = static_cast<std::uint64_t>(startSeconds * nominalRate);
         outlier_ = std::max(kOutlierSeconds, 2.0 * nominalPeriod_);
+        steadySeconds_ = steadySeconds;
         setGains(starting_ ? startBandwidth_ : bandwidth_);
     }
 
@@ -55,13 +61,17 @@ public:
             // Followed, a single late callback would bend phase and rate for
             // many seconds. The prediction is the better guess.
             t1_ += e2_;
-            // By the time that passed, not by the callbacks: those a stall held
-            // up all run at once when it ends.
+            // By the time that passed, not by the callbacks: a stall ends with
+            // many of them at the same moment.
             if (!outlying_) {
-                outlying_ = true;
                 outlyingSince_ = t;
             }
-            lost_ = t - outlyingSince_ >= kLostSeconds;
+            if (!outlying_ || std::abs(error_ - distance_) > outlier_ / 2.0) {
+                steadySince_ = t;
+                distance_ = error_;
+            }
+            outlying_ = true;
+            lost_ = t - steadySince_ >= steadySeconds_ || t - outlyingSince_ >= kLostSeconds;
         } else {
             t1_ += b_ * error_ + e2_;
             e2_ = std::clamp(e2_ + c_ * error_, nominalPeriod_ * (1.0 - kMaxDeviation), nominalPeriod_ * (1.0 + kMaxDeviation));
@@ -109,8 +119,9 @@ private:
     std::uint64_t startFrames_ = 0;
     bool starting_ = false;
     double nominalPeriod_ = 0.0;
-    double outlier_ = 0.0;
-    double outlyingSince_ = 0.0;
+    double outlier_ = 0.0, steadySeconds_ = 0.0;
+    double outlyingSince_ = 0.0, steadySince_ = 0.0;
+    double distance_ = 0.0;     // the error at steadySince_, and about the same since
     bool outlying_ = false, lost_ = false;
     ma_uint32 framesPerPeriod_ = 0;
 

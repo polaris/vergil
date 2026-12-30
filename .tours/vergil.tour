@@ -24,10 +24,10 @@
     },
     {
       "file": "include/time_filter.h",
-      "line": 51,
+      "line": 57,
       "pattern": "void update\\(double t\\) noexcept \\{",
       "title": "3 · Das Zeitfilter: aus Zittern wird eine Linie",
-      "description": "*Antwort zu 2:* Zwei Pakete lägen im Ring direkt hintereinander, obwohl zwischen ihnen 5 ms fehlen, und alles danach stünde 5 ms zu früh. Mit der Lücke in der Nummer füllt der Empfänger die 5 ms mit Stille, und die Zeitachse stimmt weiter.\n\n---\n\n**Worauf achten**\n- Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.\n- Liegt ein Callback mehr als 20 ms daneben, war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.\n- Bleiben die Callbacks eine Viertelsekunde lang daneben, sind wirklich Frames verloren gegangen. Das meldet `lost()`.\n- Gemessen wird die **vergangene Zeit**, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal.\n\n**Ausprobieren:** Setze `kOutlierSeconds` auf `10.0`. Dieser Test scheitert dann, weil die verspäteten Callbacks die Linie verbiegen:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"callbacks held up by a busy host do not bend the line\"\n\n**Frage:** Warum darf `e2_`, die geschätzte Periodendauer, höchstens um 0,5 % vom Nennwert abweichen?\n\n*Handbuch: Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitt „Das Zeitfilter in der Praxis“.*"
+      "description": "*Antwort zu 2:* Zwei Pakete lägen im Ring direkt hintereinander, obwohl zwischen ihnen 5 ms fehlen, und alles danach stünde 5 ms zu früh. Mit der Lücke in der Nummer füllt der Empfänger die 5 ms mit Stille, und die Zeitachse stimmt weiter.\n\n---\n\n**Worauf achten**\n- Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.\n- Liegt ein Callback mehr als 20 ms daneben, war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.\n- Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`.\n- Gemessen wird die **vergangene Zeit**, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal, und der Abstand schrumpft sofort.\n\n**Ausprobieren:** Setze `kOutlierSeconds` auf `10.0`. Dieser Test scheitert dann, weil die verspäteten Callbacks die Linie verbiegen:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"callbacks held up by a busy host do not bend the line\"\n\n**Frage:** Warum darf `e2_`, die geschätzte Periodendauer, höchstens um 0,5 % vom Nennwert abweichen?\n\n*Handbuch: Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitt „Das Zeitfilter in der Praxis“.*"
     },
     {
       "file": "sender/sender.cpp",
@@ -276,14 +276,14 @@
     },
     {
       "file": "tests/test_stream_assembler.cpp",
-      "line": 47,
+      "line": 48,
       "pattern": "struct Rig \\{",
       "title": "26 · Ein Test ohne Netz und ohne Uhr",
       "description": "*Antwort zu 25:* Ein fehlender Sender ist der Normalfall, denn er wird vielleicht erst abends eingeschaltet. Eine fehlende Soundkarte ist meist ein Fehler, etwa ein falscher Name in der Datei, und den soll man sofort sehen. Das Wiederholen übernimmt systemd, das es ohnehin kann.\n\n---\n\n**Etappe VI: Woher wissen wir, dass es stimmt?** Synchronität hört man erst, wenn sie fehlt. Die letzten drei Stationen zeigen, wie Vergil geprüft wird: jeder Teil für sich, alles zusammen, und auf jedem Betriebssystem.\n\n**Worauf achten**\n- Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle Tests in wenigen Sekunden.\n- Jedes Paket trägt seine Nummer als Ton. Am Inhalt des Rings sieht man deshalb, was wo gelandet ist.\n\n**Frage:** Welche Art von Fehlern kann ein solcher Test grundsätzlich nicht finden?\n\n*Handbuch: Kapitel 13, Abschnitt „Unit-Tests“.*"
     },
     {
       "file": "tests/test_stream_assembler.cpp",
-      "line": 152,
+      "line": 153,
       "pattern": "TEST_CASE\\(\"a missing packet becomes silence once patience runs out\"",
       "title": "26b · Ein Verlust im Test",
       "description": "`rig.send({0, 2, 3, 4, 5})` ist der ganze Versuch: Paket 1 fehlt. Nach 15 ms wartet der Empfänger noch, nach 20 ms steht an seiner Stelle Stille (`-1`).\n\nGeprüft wird auch die Zeitachse: Das Paket nach der Lücke steht genau zwei Pakete weit im Strom.\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"a missing packet becomes silence once patience runs out\""

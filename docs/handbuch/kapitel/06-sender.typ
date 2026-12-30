@@ -23,13 +23,13 @@ Alles geschieht ohne Warten und ohne Speicheranforderung:
 
 Ein ausgelasteter Rechner lässt einen Callback auch einmal 300 ms zu spät kommen. In einer frühen Fassung folgte das Filter dem brav. Ein einziger solcher Ausreißer verbog Phase *und* Rate für viele Sekunden, im Extremfall hielt das Filter eine 48-kHz-Karte für eine mit 27 kHz. Heute gilt:
 
-#auszug("include/time_filter.h", "        if (std::abs(error_) > outlier_) {", bis: "            outlying_ = lost_ = false;", markiert: ("t1_ += e2_;", "lost_ = t - outlyingSince_"))
+#auszug("include/time_filter.h", "        if (std::abs(error_) > outlier_) {", bis: "            outlying_ = lost_ = false;", markiert: ("t1_ += e2_;", "lost_ = t - steadySince_"))
 
 - Liegt ein Callback mehr als 20 ms (oder zwei Perioden) daneben, zählt die *Vorhersage*, nicht die Messung. Ein so großer Fehler sagt etwas über den Rechner aus, nicht über den Quarz der Karte.
 - Die geschätzte Rate darf höchstens 0,5 % vom Nennwert abweichen. So ungenau ist keine Soundkarte.
-- Bleiben die Callbacks eine Viertelsekunde lang so weit daneben, war es kein Schluckauf. Dann hat die Karte wirklich Ton verloren, und die alte Linie stimmt nicht mehr. Das Filter meldet `lost()`.
+- Nach einem Schluckauf holt der Treiber alle aufgestauten Callbacks in einem Rutsch nach, und der Abstand zur Linie schrumpft sofort. Bleibt er dagegen 50 ms lang etwa gleich, hat die Karte wirklich Ton verloren, und die alte Linie stimmt nicht mehr. Das Filter meldet `lost()`. Nach einer Viertelsekunde abseits der Linie meldet es das in jedem Fall.
 
-#merke[`lost()` misst die *vergangene Zeit*, nicht die Zahl der Callbacks. Nach einer Blockade holt der Treiber alle aufgestauten Callbacks in einem Rutsch nach. Wer sie zählt, hält einen Schluckauf für einen dauerhaften Verlust.]
+#merke[`lost()` misst die *vergangene Zeit*, nicht die Zahl der Callbacks. Nach einer Blockade kommen viele davon fast gleichzeitig. Wer sie zählt, hält einen Schluckauf für einen dauerhaften Verlust.]
 
 === Ein neuer Anfang heißt neue Session
 

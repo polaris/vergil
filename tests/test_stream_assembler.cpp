@@ -3,6 +3,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -291,6 +292,30 @@ TEST_CASE("the sender's rate is followed through losses and reordering", "[assem
     const auto snapshot = rig.assembler.takeSnapshot();
     REQUIRE(snapshot.senderRate == Approx(48000.0).epsilon(1e-6));
     REQUIRE(snapshot.framesPerPacket == kFrames);
+}
+
+TEST_CASE("a network that is slower for a while does not disturb the sender's rate", "[assembler]") {
+    Rig rig;
+    Clock::time_point sent = rig.now;
+    std::uint32_t seq = kFirst;
+    const auto send = [&](std::uint32_t packets, Clock::duration delay) {
+        for (; packets > 0; --packets) {
+            sent += 4'999'500ns;        // a sender that runs 100 ppm fast
+            // No packet overtakes the ones before it.
+            rig.sendRaw(datagram(seq++), std::max(Clock::duration::zero(), sent + delay - rig.now));
+            (void)rig.played();
+            (void)rig.drainReports();
+        }
+    };
+    const auto rate = [&] { return rig.assembler.takeSnapshot().senderRate; };
+    // Those that catch up count, once they are nearly in time again.
+    const auto expected = Approx(48004.8).epsilon(3e-5);
+    send(4000, 0ms);
+    REQUIRE(rate() == expected);
+    send(40, 30ms);                     // for 200 ms
+    REQUIRE(rate() == expected);
+    send(40, 0ms);
+    REQUIRE(rate() == expected);
 }
 
 TEST_CASE("the lead is the time left until presentation", "[assembler]") {

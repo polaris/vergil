@@ -211,6 +211,39 @@ TEST_CASE("callbacks held up by a busy host play what they would have played", "
     REQUIRE(rig.settledAt() < kWarmup + 0.1 + 0.02);
 }
 
+TEST_CASE("after a gap in the device sound returns to its presentation time", "[playback]") {
+    const double latency = GENERATE(0.1, 0.4);
+    const double gap = GENERATE(0.03, 0.1, 0.3, 0.6, 1.2);
+    CAPTURE(latency, gap);
+    Rig rig{latency};
+    rig.run(2.0);
+    rig.stall(gap, After::GoesOn);
+    const double wake = 2.0 + gap;
+    rig.run(wake + 2.0);
+
+    // Until the filter has noticed, a little sound comes late.
+    REQUIRE(rig.misplaced() < TimeFilter::kSteadySeconds + 3 * kPeriod);
+    // If the ring had room for the gap, the frames due are there. Otherwise the
+    // next ones to be due arrive now.
+    const bool kept = (latency + gap) * kRate < kRingFrames;
+    REQUIRE(rig.settledAt() < wake + TimeFilter::kSteadySeconds + 0.02 + (kept ? 0.0 : latency));
+}
+
+TEST_CASE("a device that is slow to start joins in time", "[playback]") {
+    // The first callback fills the device's buffer. The next one comes when the
+    // device really runs: a PulseAudio null sink takes up to two seconds.
+    const double latency = GENERATE(0.1, 0.4);
+    const double gap = GENERATE(0.3, 0.8, 1.2, 2.0);
+    CAPTURE(latency, gap);
+    Rig rig{latency};
+    rig.clockKnownAt = 1.05;
+    rig.run(0.003);
+    rig.stall(gap, After::GoesOn);
+    rig.run(gap + 3.0);
+    REQUIRE(rig.misplaced() == 0.0);
+    REQUIRE(rig.settledAt() < std::max(gap, rig.clockKnownAt) + TimeFilter::kSteadySeconds + 0.02 + latency);
+}
+
 TEST_CASE("what is left of an old stream is not played by the new one's times", "[playback]") {
     const double latency = GENERATE(0.1, 0.3, 0.55);
     CAPTURE(latency);

@@ -214,7 +214,7 @@ Vergil bittet den Audiotreiber um 240 Frames je Aufruf. Bei 48 kHz läuft diese 
 
 #wo("include/time_filter.h", "void update(double t) noexcept {")
 
-#auszug("include/time_filter.h", "void update(double t) noexcept {", markiert: ("error_ = t - t1_;", "if (std::abs(error_) > outlier_)", "lost_ = t - outlyingSince_", "t1_ += b_ * error_ + e2_;"))
+#auszug("include/time_filter.h", "void update(double t) noexcept {", markiert: ("error_ = t - t1_;", "if (std::abs(error_) > outlier_)", "lost_ = t - steadySince_", "t1_ += b_ * error_ + e2_;"))
 
 #vorab[Der Callback aus Station 2 ruft das Filter so auf:]
 
@@ -223,8 +223,8 @@ Vergil bittet den Audiotreiber um 240 Frames je Aufruf. Bei 48 kHz läuft diese 
 #achten(
   [Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.],
   [Liegt ein Callback mehr als 20 ms daneben (bei sehr langen Perioden: mehr als zwei davon), dann war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.],
-  [Bleiben die Callbacks eine Viertelsekunde lang daneben, sind wirklich Frames verloren gegangen. Das meldet `lost()`. Der Sender beginnt dann eine neue Session, und die Empfänger richten sich neu aus.],
-  [Gemessen wird die *vergangene Zeit*, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal.],
+  [Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`. Der Sender beginnt dann eine neue Session, und die Empfänger richten sich neu aus.],
+  [Gemessen wird die *vergangene Zeit*, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal, und der Abstand schrumpft sofort.],
 )
 
 #probieren[Setze `kOutlierSeconds` auf `10.0` und starte `callbacks held up by a busy host do not bend the line`. Der Test scheitert, weil die verspäteten Callbacks jetzt die Linie verbiegen.]
@@ -768,7 +768,7 @@ Synchronität hört man erst, wenn sie fehlt. Die letzten drei Stationen zeigen,
 #auszug("tests/test_stream_assembler.cpp", "TEST_CASE(\"a missing packet becomes silence once patience runs out\"", markiert: ("rig.send({0, 2, 3, 4, 5});", "values({-1, 2, 3, 4, 5, 6})", "reports[1].k == 2 * kFrames"))
 
 #achten(
-  [Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle 162 Tests in wenigen Sekunden.],
+  [Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle 167 Tests in wenigen Sekunden.],
   [`rig.send({0, 2, 3, 4, 5})` ist der ganze Versuch: Paket 1 fehlt. Nach 15 ms wartet der Empfänger noch, nach 20 ms steht an seiner Stelle Stille (`-1`).],
   [Jedes Paket trägt seine Nummer als Ton. Am Inhalt des Rings sieht man deshalb, was wo gelandet ist.],
   [Geprüft wird auch die Zeitachse: Das Paket nach der Lücke steht genau zwei Pakete weit im Strom.],
