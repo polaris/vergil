@@ -26,6 +26,9 @@ inline constexpr std::size_t kAudioPacketHeaderBytes    = 25;
 inline constexpr std::uint32_t kAudioPacketHeaderMagic  = 0x50415544u;  // 'PAUD'
 inline constexpr std::uint8_t kAudioPacketHeaderVersion = 2;
 
+/// The most audio one packet carries, in bytes: 480 frames of 8-channel s16.
+inline constexpr std::size_t kMaxAudioPayload = 7680;
+
 struct AudioPacketHeader {
     std::uint8_t version    = kAudioPacketHeaderVersion;
     std::uint32_t session   = 0;

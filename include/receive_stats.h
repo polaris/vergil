@@ -12,9 +12,14 @@
 
 // Written and read on the io thread only.
 struct ReceiveStats {
-    std::uint64_t discontinuities = 0;
+    std::uint64_t discontinuities = 0;  // runs of lost packets
+    std::uint64_t lostPackets = 0;      // given up on and played as silence
+    std::uint64_t lostFrames = 0;       // the same in frames
+    std::uint64_t reordered = 0;        // arrived out of order, but in time
+    std::uint64_t latePackets = 0;      // arrived after they were given up on
+    std::uint64_t duplicates = 0;
+    std::uint64_t foreignPackets = 0;   // from another sender on the same group
     std::uint64_t ringDrops = 0;        // packets the ring had no room for
-    std::uint64_t lostFrames = 0;       // frames the sender sent that never arrived
     std::uint64_t concealFailures = 0;  // holes the ring was too full to patch
     std::uint64_t resyncs = 0;          // holes too large to patch at all
     std::uint64_t sizeMismatches = 0;   // payloads that are not frames * bytesPerFrame

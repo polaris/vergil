@@ -80,6 +80,7 @@ private:
     std::uint32_t seenFramesPerPacket_ = 0;
     std::uint64_t seenReceiveErrors_ = 0;
     bool reportedSizeMismatch_ = false;
+    bool reportedForeign_ = false;
 };
 
 #endif  // STATUS_REPORTER_H

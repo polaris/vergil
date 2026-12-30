@@ -96,6 +96,11 @@ void StatusReporter::reportEvents(const ReceiverSnapshot& snapshot) {
         seenReceiveErrors_ = stats.receiveErrors;
     }
 
+    if (stats.foreignPackets > 0 && !reportedForeign_) {
+        printEvent("another sender is using the same multicast group; ignoring it");
+        reportedForeign_ = true;
+    }
+
     if (stats.sizeMismatches > 0 && !reportedSizeMismatch_) {
         std::ostringstream msg;
         msg << "payload is " << stats.lastMismatchBytes << " bytes for "
@@ -168,6 +173,10 @@ std::string StatusReporter::statusLine(const ReceiverSnapshot& snapshot) const {
     appendIfAny(line, "clock-steps", playback_.clockSteps.load(std::memory_order_relaxed));
 
     // Rare trouble, shown once it has happened.
+    appendIfAny(line, "reordered", stats.reordered);
+    appendIfAny(line, "late-packets", stats.latePackets);
+    appendIfAny(line, "duplicates", stats.duplicates);
+    appendIfAny(line, "foreign", stats.foreignPackets);
     appendIfAny(line, "conceal-fail", stats.concealFailures);
     appendIfAny(line, "resyncs", stats.resyncs);
     appendIfAny(line, "size-mismatch", stats.sizeMismatches);
