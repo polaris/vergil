@@ -251,3 +251,15 @@ TEST_CASE("each fresh estimate gets a new generation", "[servo]") {
     }
     REQUIRE(servo.mapping()->generation == first + 1);
 }
+
+TEST_CASE("holdover begins once samples stop, and only with an estimate", "[servo]") {
+    REQUIRE(withHoldover(State::Locked, 0.1).value == State::Locked);
+    REQUIRE(withHoldover(State::Acquiring, kHoldoverAfter).value == State::Acquiring);
+
+    const State held = withHoldover(State::Locked, 5.0);
+    REQUIRE(held.value == State::Holdover);
+    REQUIRE(held.holdoverAge == 5.0);
+
+    // Nothing to hold over: no estimate, whatever the age.
+    REQUIRE(withHoldover(State::Unsynced, 100.0).value == State::Unsynced);
+}

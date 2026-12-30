@@ -21,8 +21,18 @@ struct ClockMapping {
 
 struct State {
     enum Value { Unsynced, Acquiring, Locked, Holdover } value = Unsynced;
-    double holdoverAge = 0;  // seconds since last update
+    double holdoverAge = 0;  // seconds since the last sample; only in Holdover
 };
+
+// A mapping that no longer gets samples keeps running on its last skew. This
+// long without one, at 8 samples/s, is no longer jitter but a silent master.
+constexpr double kHoldoverAfter = 2.0;  // seconds
+
+/// The servo itself never notices that samples have stopped, since it only runs
+/// when one arrives. `sinceSample` adds that: seconds since the last one.
+[[nodiscard]] State withHoldover(State::Value servo, double sinceSample) noexcept;
+
+[[nodiscard]] const char* toString(State::Value value) noexcept;
 
 class Servo {
 public:

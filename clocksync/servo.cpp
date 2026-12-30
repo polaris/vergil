@@ -142,3 +142,20 @@ std::uint64_t Servo::tooSoon() const { return tooSoon_; }
 [[nodiscard]] double masterToLocal(double master, const ClockMapping& mapping) noexcept {
     return mapping.localRef + (master - mapping.masterRef) / (1.0 + mapping.skew);
 }
+
+State withHoldover(State::Value servo, double sinceSample) noexcept {
+    if (servo == State::Unsynced || sinceSample <= kHoldoverAfter) {
+        return {.value = servo};
+    }
+    return {.value = State::Holdover, .holdoverAge = sinceSample};
+}
+
+const char* toString(State::Value value) noexcept {
+    switch (value) {
+        case State::Unsynced:  return "unsynced";
+        case State::Acquiring: return "acquiring";
+        case State::Locked:    return "locked";
+        case State::Holdover:  return "holdover";
+    }
+    return "unknown";
+}

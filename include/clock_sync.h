@@ -25,7 +25,8 @@ struct Stats {
     // the window fills nothing is rejected by it, so reporting it would read as
     // a live rejection threshold that is not in force.
     std::optional<double> gateThreshold;  // current outlier gate, seconds
-    double quality       = 0.0;   // 0..1, 1 is best
+    // 1 when locked, 0.5 while acquiring, decaying in holdover, 0 without a mapping.
+    double quality       = 0.0;
 
     // Which receive timestamps the servo is actually being fed. A pair of nodes
     // where only one side has kernel stamps is structurally asymmetric, so this
@@ -168,6 +169,8 @@ private:
     std::atomic<std::uint64_t> statRejected_{0};
     std::atomic<std::uint64_t> statTooSoon_{0};
     std::atomic<bool> statKernelStamps_{false};
+    std::atomic<State::Value> statState_{State::Unsynced};
+    std::atomic<double> statLastSample_{0.0};   // local time, seconds
     std::optional<StampMode> reportedMode_;   // io thread only
     std::atomic<std::uint64_t> userStamps_{0};
 
