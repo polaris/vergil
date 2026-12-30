@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runs a sender and some receivers on this host, without audio hardware, and
-checks that the receivers lose nothing and play in step.
+checks that the receivers find the sender, lose nothing and play in step, and
+that vergil-ctl reaches them.
 
 On one host the receivers' local time is the sender's, so a playout log shows
 each one's true timing error, clock-sync error included (see playout_log.h).
@@ -17,6 +18,7 @@ Extra arguments for the sender or the receivers go in one string:
 import argparse
 import csv
 import itertools
+import os
 import re
 import shlex
 import signal
@@ -54,6 +56,21 @@ def counters(text):
     return {m[1]: int(m[2]) for m in re.finditer(r"([a-z ]+?) (\d+)(?:, |$)", lines[-1])}
 
 
+def check_control(ctl, receivers):
+    """Lists everything, and turns the first receiver down. Returns what went wrong."""
+    listed = subprocess.run([*ctl, "list"], capture_output=True, text=True, timeout=20).stdout
+    print(listed.rstrip())
+    failures = [f"vergil-ctl list does not show {name}" for name in ("smoke-test", *receivers) if name not in listed]
+    if listed.count("playing smoke-test") != len(receivers):
+        failures.append("not every receiver found the sender and plays its stream")
+    result = subprocess.run([*ctl, "volume", receivers[0], "40"], capture_output=True, text=True, timeout=20)
+    if result.returncode != 0 or "volume 40" not in result.stdout:
+        failures.append(f"vergil-ctl volume: {result.stdout}{result.stderr}")
+    if subprocess.run([*ctl, "mute", "nobody"], capture_output=True, timeout=20).returncode != 4:
+        failures.append("vergil-ctl mute did not report a missing receiver")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin-dir", type=Path, required=True, help="directory with the built programs")
@@ -70,21 +87,28 @@ def main():
                         help="command to run the receivers with, such as 'ip netns exec rx'")
     args = parser.parse_args()
 
+    load, cores = os.getloadavg()[0], os.cpu_count()
+    if load > cores / 2:
+        print(f"warning: the load is {load:.0f} on {cores} cores; timing results mean little on a busy host")
+
     network = ["-n", args.interface] if args.interface else []
     sender = find(args.bin_dir, "vergil-sender", "sender")
     receiver = find(args.bin_dir, "vergil-receiver", "receiver")
+    ctl = find(args.bin_dir, "vergil-ctl")
 
     with tempfile.TemporaryDirectory() as tmp:
         logs = [Path(tmp) / f"receiver{i}.csv" for i in range(args.receivers)]
         outputs = [open(Path(tmp) / f"{name}.txt", "w+") for name in ["sender", *(p.stem for p in logs)]]
-        commands = [[sender, "--silentAudio", "--testSignal", *network, *shlex.split(args.sender_args)]]
+        commands = [[sender, "--silentAudio", "--testSignal", "--name", "smoke-test", *network, *shlex.split(args.sender_args)]]
         prefix = shlex.split(args.receiver_prefix)
         # Every device's clock runs a little off, each by its own amount.
-        commands += [[*prefix, receiver, "--silentAudio", "--silentAudioDrift", str(drift), "--log", str(p), *network,
+        commands += [[*prefix, receiver, "--silentAudio", "--silentAudioDrift", str(drift), "--log", str(p), "--name", p.stem, *network,
                       *shlex.split(args.receiver_args)] for p, drift in zip(logs, itertools.cycle([60, -80, 25, -15]))]
         processes = [subprocess.Popen(c, stdout=o, stderr=subprocess.STDOUT) for c, o in zip(commands, outputs)]
         try:
             deadline = time.monotonic() + args.seconds
+            time.sleep(min(4.0, args.seconds / 2))
+            control = check_control([*shlex.split(args.receiver_prefix), ctl, *network], [p.stem for p in logs])
             while time.monotonic() < deadline and all(p.poll() is None for p in processes):
                 time.sleep(0.1)
         finally:
@@ -99,7 +123,7 @@ def main():
             texts.append(o.read())
         errors = [true_errors(p, args.settle) for p in logs]
 
-    failures = [f"{c[0]} ended with exit code {code}" for c, code in zip(commands, codes) if code != 0]
+    failures = control + [f"{c[0]} ended with exit code {code}" for c, code in zip(commands, codes) if code != 0]
     for i, (text, error) in enumerate(zip(texts[1:], errors)):
         count = counters(text)
         shown = {k: v for k, v in count.items() if v}

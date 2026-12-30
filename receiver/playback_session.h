@@ -16,6 +16,7 @@
 #include "audio_player.h"
 #include "clock_sync.h"
 #include "control_loop.h"
+#include "gain.h"
 #include "packet_receiver.h"
 #include "playback.h"
 #include "playout_log.h"
@@ -62,7 +63,8 @@ public:
     static constexpr int kSilenceLimit = 5;     // reporting intervals, so seconds
 
     // Opens everything and starts nothing. Throws StartupError.
-    PlaybackSession(ControlLoop& loop, AudioContext& audio, const ma_device_id& device, const Config& config);
+    PlaybackSession(ControlLoop& loop, AudioContext& audio, const ma_device_id& device, Gain& gain,
+                    const Config& config);
 
     PlaybackSession(const PlaybackSession&) = delete;
     PlaybackSession& operator=(const PlaybackSession&) = delete;

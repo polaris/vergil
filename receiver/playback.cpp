@@ -16,17 +16,15 @@ namespace {
 // Further off than this, the receiver re-aligns instead of steering back.
 constexpr double kRealignMs = 5.0;
 
-// Room kept free in the ring while waiting for the clock: several packets.
-constexpr std::size_t kSpareFrames = 2048;
-
 }  // namespace
 
 Playback::Playback(StreamRing& ring, ReportQueue& reports, PlaybackStats& stats,
-                   const clocksync::ClockSync& clock, PlayoutQueue* log)
+                   const clocksync::ClockSync& clock, Gain& gain, PlayoutQueue* log)
 : ring_{ring}
 , reports_{reports}
 , stats_{stats}
 , clock_{clock}
+, gain_{gain}
 , log_{log} {
 }
 
@@ -36,6 +34,7 @@ void Playback::configure(const Config& config) {
 
     const double nominalRatio = static_cast<double>(config.stream.sampleRate) / config.deviceRate;
     resampler_.configure(config.stream.channels, nominalRatio);
+    gain_.configure(config.deviceRate);
     loop_.configure({
         .nominalRatio = nominalRatio,
         .deviceRate = static_cast<double>(config.deviceRate),
@@ -67,8 +66,8 @@ void Playback::play(std::int16_t* output, ma_uint32 frameCount) {
         // newest, which cover any latency that fits the ring, and make room:
         // playing can then start as soon as the clock is known.
         const std::size_t fill = ring_.availableRead();
-        if (fill > kRingFrames - kSpareFrames) {
-            (void)ring_.discard(fill - (kRingFrames - kSpareFrames));
+        if (fill > kMaxLatencyFrames) {
+            (void)ring_.discard(fill - kMaxLatencyFrames);
         }
     }
     if (step.trim > 0) {
@@ -103,6 +102,7 @@ void Playback::play(std::int16_t* output, ma_uint32 frameCount) {
                        reinterpret_cast<const std::int16_t*>(in.region2().buf), in.region2().len,
                        output, frameCount);
     (void)ring_.commitRead(need);
+    gain_.apply(output, frameCount, config_.stream.channels);
     log();
 }
 

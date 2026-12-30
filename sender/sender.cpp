@@ -9,6 +9,7 @@
 #include <optional>
 #include <random>
 #include <semaphore>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -26,6 +27,7 @@
 #include "audio_packet.h"
 #include "audio_recorder.h"
 #include "clock_sync.h"
+#include "control_channel.h"
 #include "exit_codes.h"
 #include "fec.h"
 #include "netint.h"
@@ -33,6 +35,7 @@
 #include "send_stats.h"
 #include "shutdown_signal.h"
 #include "stream_defaults.h"
+#include "stream_ring.h"
 #include "test_signal.h"
 #include "thread_priority.h"
 #include "time_filter.h"
@@ -42,8 +45,6 @@ using Clock = std::chrono::steady_clock;
 
 using streaming::kAudioPacketHeaderBytes;
 using streaming::kBandwidth;
-using streaming::kClockGroup;
-using streaming::kClockPort;
 using streaming::kNumPeriods;
 using streaming::kPeriodSizeInFrames;
 using streaming::kStartBandwidth;
@@ -238,6 +239,9 @@ struct Options {
     std::string networkInterface;
     std::string multicastGroup{streaming::kDefaultAudioGroup};
     unsigned short multicastPort = streaming::kDefaultAudioPort;
+    std::string clockGroup{streaming::kDefaultClockGroup};
+    unsigned short clockPort = streaming::kDefaultClockPort;
+    std::string name = control::defaultName();
 };
 
 // Returns an exit code if the program should end here (--help, bad input),
@@ -273,10 +277,18 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
                  "Send a 10 ms noise burst at the start of every second instead of the input, for measuring receivers");
     app.add_flag("--kernelTimestamps", opts.kernelTimestamps,
                  "Clock sync: stamp received messages in the kernel, if the system offers it");
+    app.add_option("--name", opts.name, "Name of this sender, for receivers to find it; the host name if not given")
+        ->check(CLI::Validator([](const std::string& name) {
+            return control::validName(name) ? std::string{} : std::string{"not a usable name"};
+        }, "NAME"));
     app.add_option("-n,--networkInterface", opts.networkInterface, "Network interface");
     app.add_option("-m,--multicastGroup", opts.multicastGroup, "Multicast group address")
         ->check(CLI::ValidIPV4);
     app.add_option("-p,--multicastPort", opts.multicastPort, "Multicast port");
+    app.add_option("--clockGroup", opts.clockGroup, "Multicast group address of the clock sync")
+        ->check(CLI::ValidIPV4);
+    app.add_option("--clockPort", opts.clockPort, "Multicast port of the clock sync");
+    app.set_config("--config", "", "Read options from this file: one per line, as name = value");
 
     // What CLI11_PARSE expands to.
     try {
@@ -304,6 +316,22 @@ std::optional<net::Interface> openSocket(udp::socket& tx, const Options& opts) {
     net::configureSender(tx, group, *chosen, {.hops = 1, .loopback = true});
     std::cout << "Sender configured\n";
     return chosen;
+}
+
+// Two streams on one group, or two clock masters, disturb each other, and
+// receivers cannot choose between senders of one name.
+void warnAboutConflict(const control::SenderAnnounce& own, const control::Message& message, std::set<std::uint64_t>& warned) {
+    const auto* other = std::get_if<control::SenderAnnounce>(&message);
+    if (other == nullptr || other->id == own.id) {
+        return;
+    }
+    const bool sameName = other->name == own.name;
+    const bool sameGroup = other->audio == own.audio || other->clock == own.clock;
+    if ((sameName || sameGroup) && warned.insert(other->id).second) {
+        std::cerr << "Another sender" << (sameName ? "" : ", " + other->name + ",")
+                  << (sameGroup ? " uses the same multicast groups: give one of them its own --multicastGroup and --clockGroup"
+                                : " has the same name: give one of them another --name") << "\n";
+    }
 }
 
 }  // namespace
@@ -343,10 +371,11 @@ int main(int argc, char** argv) {
     // The sender is the clock-sync master: its steady clock is master time, so
     // the stamps need no conversion. Binding the socket and joining the group
     // throw on failure.
+    const udp::endpoint clockEndpoint(asio::ip::make_address(opts.clockGroup), opts.clockPort);
     std::optional<clocksync::ClockSync> clock;
     try {
         clock.emplace(clocksync::Config{
-            .group = udp::endpoint(asio::ip::make_address(kClockGroup), kClockPort),
+            .group = clockEndpoint,
             .iface = *iface,
             .nodeId = clocksync::randomNodeId(),
             .useKernelspaceStamps = opts.kernelTimestamps,
@@ -355,7 +384,7 @@ int main(int argc, char** argv) {
         std::cerr << "Failed to set up the clock-sync master: " << e.what() << "\n";
         return exit_code::kNetwork;
     }
-    std::cout << "clock-sync master on " << kClockGroup << ":" << kClockPort << "\n";
+    std::cout << "clock-sync master on " << clockEndpoint << "\n";
 
     AudioRecorder::Config recorderConfig {
         .format = ma_format_s16,
@@ -414,6 +443,11 @@ int main(int argc, char** argv) {
                   << streaming::kMaxChannels << " a packet can carry\n";
         return exit_code::kAudio;
     }
+    if (opts.latencyMs / 1000.0 * recorder.sampleRate() > static_cast<double>(kMaxLatencyFrames)) {
+        std::cerr << "Receivers can buffer at most " << 1000 * kMaxLatencyFrames / recorder.sampleRate()
+                  << " ms at " << recorder.sampleRate() << " Hz: lower --latency\n";
+        return exit_code::kAudio;
+    }
     state.format = {
         .sampleRate = recorder.sampleRate(),
         .channels = static_cast<std::uint8_t>(recorder.channels()),
@@ -452,8 +486,24 @@ int main(int argc, char** argv) {
     }
 
     // The main thread only waits for signals; packets never wait for it.
-    asio::io_context control;
-    runUntilShutdownSignal(control);
+    asio::io_context controlIo;
+    const control::SenderAnnounce announcement{
+        .id = clocksync::randomNodeId(),
+        .audio = udp::endpoint(asio::ip::make_address(opts.multicastGroup), opts.multicastPort),
+        .clock = clockEndpoint,
+        .sampleRate = recorder.sampleRate(),
+        .channels = state.format.channels,
+        .latencyUs = static_cast<std::uint32_t>(std::lround(opts.latencyMs * 1000.0)),
+        .name = opts.name,
+    };
+    std::set<std::uint64_t> warned;
+    control::ControlChannel channel{controlIo, iface->address.to_string(),
+        [&](const control::Message& message, const net::Interface&) { warnAboutConflict(announcement, message, warned); }};
+    control::Beacon beacon{controlIo, channel, [&announcement] { return control::Message{announcement}; }};
+    channel.start();
+    beacon.start();
+    std::cout << "announcing the stream as " << opts.name << std::endl;
+    runUntilShutdownSignal(controlIo);
 
     // Producer first, then the consumer it feeds.
     recorder.stop();

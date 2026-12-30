@@ -10,6 +10,7 @@
 #include <miniaudio.h>
 
 #include "audio_packet.h"
+#include "gain.h"
 #include "playout_log.h"
 #include "rate_loop.h"
 #include "receive_stats.h"
@@ -39,7 +40,7 @@ public:
 
     // `log` may be null: then nothing is logged.
     Playback(StreamRing& ring, ReportQueue& reports, PlaybackStats& stats,
-             const clocksync::ClockSync& clock, PlayoutQueue* log);
+             const clocksync::ClockSync& clock, Gain& gain, PlayoutQueue* log);
 
     Playback(const Playback&) = delete;
     Playback& operator=(const Playback&) = delete;
@@ -65,6 +66,7 @@ private:
     ReportQueue& reports_;
     PlaybackStats& stats_;
     const clocksync::ClockSync& clock_;
+    Gain& gain_;
     PlayoutQueue* const log_;
 
     Config config_;

@@ -15,6 +15,9 @@ add_executable(vergil_tests
     test_stream_assembler.cpp
     test_device_select.cpp
     test_fec.cpp
+    test_control_message.cpp
+    test_control_channel.cpp
+    test_gain.cpp
 )
 
 target_compile_features(vergil_tests PRIVATE cxx_std_20)
@@ -22,7 +25,7 @@ target_include_directories(vergil_tests PRIVATE ${PROJECT_SOURCE_DIR}/include)
 
 target_compile_definitions(vergil_tests PRIVATE FRAME_RING_CHECKS=1)
 
-target_link_libraries(vergil_tests PRIVATE clocksync streaming miniaudio::miniaudio Catch2::Catch2WithMain)
+target_link_libraries(vergil_tests PRIVATE clocksync control streaming miniaudio::miniaudio Catch2::Catch2WithMain)
 
 include(Catch OPTIONAL RESULT_VARIABLE VERGIL_CATCH_MODULE)
 if(VERGIL_CATCH_MODULE)
