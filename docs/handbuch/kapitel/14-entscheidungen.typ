@@ -55,6 +55,7 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
     [F10], [`ClockSync::state()` meldete nie, dass die Messungen ausbleiben.], [Zustand `Holdover` mit Dauer.], [behoben],
     [F11], [Auf einem stark belasteten Rechner scheitert der Smoke-Test.], [Ursache ist der Rechner; der Test warnt bei Last.], [dokumentiert],
     [F12], [Unter PulseAudio gingen beim Start Pakete verloren, solange das Gerät noch keine Callbacks lieferte.], [Noch nicht untersucht.], [offen],
+    [F13], [Unter Windows machte ein Makro aus `windows.h` ein `std::max` unbrauchbar, und das Projekt ließ sich nicht bauen.], [`NOMINMAX` für das ganze Projekt. Die CI hat es gefunden.], [behoben],
   ),
   caption: [Funde während der Entwicklung.],
 ) <tab-funde>
