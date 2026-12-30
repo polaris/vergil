@@ -346,6 +346,9 @@ void StreamAssembler::trackTiming(Clock::time_point arrival, const AudioPacketHe
     }
     filter_.update(t);
     window_.addError(filter_.error());
+    if (filter_.lost()) {
+        filter_.reset(t);
+    }
 }
 
 // How long before its presentation time the packet arrived, in master time:

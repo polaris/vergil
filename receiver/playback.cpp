@@ -117,6 +117,9 @@ double Playback::trackDeviceClock(ma_uint32 frameCount) {
         loop_.setFramesPerCallback(frameCount);
     } else {
         timeFilter_.update(t);
+        if (timeFilter_.lost()) {
+            timeFilter_.reset(t);       // the loop sees the jump as an error, and re-aligns
+        }
         stats_.deviceRate.store(timeFilter_.rate(), std::memory_order_relaxed);
     }
     return timeFilter_.time();
