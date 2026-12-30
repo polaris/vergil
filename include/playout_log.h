@@ -13,10 +13,10 @@
 // One row per callback that plays: when its first frame is heard, by this
 // receiver's own clock and in master time, and how far off the loop sees it.
 //
-// The frame heard has presentation time heardMaster - error / senderRate. On
-// a single host local time is master time, so
+// The frame heard has presentation time heardMaster - error. On a single host
+// local time is master time, so
 //
-//   heardLocal - (heardMaster - error / senderRate)
+//   heardLocal - (heardMaster - error)
 //
 // is the receiver's true timing error, clock-sync error included; between two
 // receivers on one host, the difference of theirs is their offset, bar their
@@ -24,7 +24,7 @@
 struct PlayoutRecord {
     double heardLocal = 0.0;    // seconds since the steady epoch
     double heardMaster = 0.0;   // seconds since the master's steady epoch
-    double error = 0.0;         // frames, the rate loop's
+    double error = 0.0;         // seconds, the rate loop's
     double correction = 0.0;    // of the resampling ratio, relative to nominal
 };
 
@@ -46,8 +46,12 @@ public:
     PlayoutLogWriter(const PlayoutLogWriter&) = delete;
     PlayoutLogWriter& operator=(const PlayoutLogWriter&) = delete;
 
+    // Once per file, before the first writer starts.
+    static void writeHeader(std::ostream& out) {
+        out << "heard_local_s,heard_master_s,error_us,correction_ppm\n";
+    }
+
     void start() {
-        out_ << "heard_local_s,heard_master_s,error_frames,correction_ppm\n";
         out_ << std::fixed;
         schedule();
     }
@@ -76,7 +80,7 @@ private:
     void drain() {
         for (PlayoutRecord r; queue_.pop(r); ) {
             out_ << std::setprecision(9) << r.heardLocal << ',' << r.heardMaster << ','
-                 << std::setprecision(3) << r.error << ','
+                 << std::setprecision(3) << r.error * 1e6 << ','
                  << std::setprecision(3) << r.correction * 1e6 << '\n';
         }
     }

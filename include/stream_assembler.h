@@ -32,8 +32,7 @@ public:
     using Clock = std::chrono::steady_clock;
 
     struct Config {
-        std::size_t bytesPerFrame = 0;
-        unsigned int sampleRate = 0;        // the sender's, nominal
+        streaming::StreamFormat format;     // packets of any other are not played
         // Below this fill the ring cannot wait for a missing packet any more:
         // what the next callbacks read, plus the time until the next arrival.
         std::size_t lowWaterFrames = 0;
@@ -106,6 +105,7 @@ private:
     std::uint32_t framesPerPacket_ = 0;
     bool concealing_ = false;               // the last packet delivered was silence
     bool restartPending_ = false;           // the next report starts a new timeline
+    bool formatChanged_ = false;
 };
 
 #endif  // STREAM_ASSEMBLER_H

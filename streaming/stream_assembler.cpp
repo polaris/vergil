@@ -46,6 +46,13 @@ void StreamAssembler::onDatagram(std::span<const std::uint8_t> datagram, Clock::
     }
     lastArrival_ = arrival;
 
+    // The device and the resampler were set up for another format: the owner
+    // sees the flag in the snapshot and starts over.
+    if (header->format != config_.format) {
+        formatChanged_ = true;
+        return;
+    }
+
     if (warmupPackets_ > 0) {
         --warmupPackets_;
         startAt(header->seq + 1);
@@ -53,7 +60,7 @@ void StreamAssembler::onDatagram(std::span<const std::uint8_t> datagram, Clock::
     }
 
     const auto payload = datagram.subspan(kAudioPacketHeaderBytes);
-    if (payload.size() != header->frames * config_.bytesPerFrame || payload.size() > kMaxAudioPayload) {
+    if (payload.size() != header->frames * config_.format.bytesPerFrame() || payload.size() > kMaxAudioPayload) {
         ++stats_.sizeMismatches;
         stats_.lastMismatchBytes = payload.size();
         stats_.lastMismatchFrames = header->frames;
@@ -97,6 +104,7 @@ ReceiverSnapshot StreamAssembler::takeSnapshot() noexcept {
         .window = std::exchange(window_, {}),
         .senderRate = filter_.ready() ? filter_.rate() : 0.0,
         .framesPerPacket = filter_.framesPerPeriod(),
+        .formatChanged = formatChanged_,
     };
 }
 
@@ -217,7 +225,7 @@ void StreamAssembler::trackTiming(Clock::time_point arrival, const AudioPacketHe
             ++stats_.frameCountChanges;
         }
         framesPerPacket_ = header.frames;
-        filter_.configure(streaming::kBandwidth, header.frames, config_.sampleRate,
+        filter_.configure(streaming::kBandwidth, header.frames, config_.format.sampleRate,
                           streaming::kStartBandwidth, streaming::kStartSeconds);
         lostTrack();
     }

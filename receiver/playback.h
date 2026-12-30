@@ -1,0 +1,84 @@
+#ifndef PLAYBACK_H
+#define PLAYBACK_H
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+
+#include <miniaudio.h>
+
+#include "audio_packet.h"
+#include "playout_log.h"
+#include "rate_loop.h"
+#include "receive_stats.h"
+#include "resampler.h"
+#include "servo.h"
+#include "stream_ring.h"
+#include "time_filter.h"
+
+namespace clocksync { class ClockSync; }
+
+// The audio thread's side of the receiver. Every callback measures how far
+// off its sound will be heard, steers the resampling ratio from that (see
+// rate_loop.h), and reads exactly what the resampler needs from the ring.
+//
+// Nothing here locks or allocates once configure() has run.
+class Playback {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    struct Config {
+        streaming::StreamFormat stream;
+        unsigned int deviceRate = 0;
+        std::size_t framesPerCallback = 0;  // expected; the callback may differ
+        double outputLatency = 0.0;         // seconds, callback start to speaker
+        Clock::time_point origin;
+    };
+
+    // `log` may be null: then nothing is logged.
+    Playback(StreamRing& ring, ReportQueue& reports, PlaybackStats& stats,
+             const clocksync::ClockSync& clock, PlayoutQueue* log);
+
+    Playback(const Playback&) = delete;
+    Playback& operator=(const Playback&) = delete;
+
+    // Allocates: before the device starts.
+    void configure(const Config& config);
+
+    // AudioPlayer::DataCallback; `user` is the Playback.
+    static void callback(void* user, void* output, ma_uint32 frameCount);
+
+private:
+    void play(std::int16_t* output, ma_uint32 frameCount);
+
+    [[nodiscard]] double trackDeviceClock(ma_uint32 frameCount);
+    [[nodiscard]] std::optional<double> timingError(double tD);
+    void startOver();
+    void trackHeadroom(std::int64_t headroom, ma_uint32 frameCount);
+    void publishLoop();
+    void playSilence(std::int16_t* output, ma_uint32 frameCount) const;
+    void log();
+
+    StreamRing& ring_;
+    ReportQueue& reports_;
+    PlaybackStats& stats_;
+    const clocksync::ClockSync& clock_;
+    PlayoutQueue* const log_;
+
+    Config config_;
+    double originSeconds_ = 0.0;            // origin as clocksync's local time: seconds since the steady epoch
+
+    TimeFilter timeFilter_;
+    PresentationTimeline timeline_;
+    std::optional<ClockMapping> mapping_;   // the last one read
+    double heardLocal_ = 0.0;               // when this callback is heard, local and master time
+    double heardMaster_ = 0.0;
+    RateLoop loop_;
+    Resampler resampler_;
+    std::int64_t windowMinHeadroom_ = std::numeric_limits<std::int64_t>::max();
+    std::size_t windowFrames_ = 0;
+};
+
+#endif  // PLAYBACK_H
