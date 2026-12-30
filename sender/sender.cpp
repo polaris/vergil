@@ -210,7 +210,11 @@ private:
 };
 
 struct Options {
-    unsigned int inputDeviceIndex = 0;
+    bool enumDevices = false;
+    bool enumInterfaces = false;
+    std::optional<ma_uint32> deviceIndex;
+    std::string deviceName;
+    bool silentAudio = false;
     double latencyMs = kDefaultLatencyMs;
     bool testSignal = false;
     bool kernelTimestamps = false;
@@ -219,35 +223,21 @@ struct Options {
     unsigned short multicastPort = streaming::kDefaultAudioPort;
 };
 
-void enumerateInputDevices(const AudioContext& audio) {
-    for (ma_uint32 deviceIndex = 0; deviceIndex < audio.captureCount(); deviceIndex += 1) {
-        const ma_device_info& info = audio.captureInfo(deviceIndex);
-        std::cout << deviceIndex << " - " << info.name
-                  << (info.isDefault ? " (default)" : "") << "\n";
-    }
-}
-
-// Returns an exit code if the program should end here (--help, enumeration,
-// bad input), nothing if it should go on.
-std::optional<int> parseOptions(int argc, char** argv, const AudioContext& audio, Options& opts) {
+// Returns an exit code if the program should end here (--help, bad input),
+// nothing if it should go on.
+std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
     CLI::App app{"Sender"};
     argv = app.ensure_utf8(argv);
 
-    app.add_flag("--enumInputDevices",
-        [&audio] (int64_t) {
-            enumerateInputDevices(audio);
-            throw CLI::Success();
-        }, "Enumerate audio input devices")
-        ->trigger_on_parse();
-    app.add_flag("--enumNetworkInterfaces",
-        [] (int64_t) {
-            net::printInterfaces(std::cout);
-            throw CLI::Success();
-        }, "Enumerate network interfaces")
-        ->trigger_on_parse();
+    app.add_flag("--enumInputDevices", opts.enumDevices, "List the audio input devices and exit");
+    app.add_flag("--enumNetworkInterfaces", opts.enumInterfaces, "List the network interfaces and exit");
 
-    app.add_option("-i,--inputDeviceIndex", opts.inputDeviceIndex, "Index of the audio input device")
-        ->required();
+    auto* index = app.add_option("-i,--inputDeviceIndex", opts.deviceIndex, "Index of the audio input device");
+    app.add_option("--inputDevice", opts.deviceName,
+                   "Name of the audio input device, or an unambiguous part of it; the default device if neither is given")
+        ->excludes(index);
+    app.add_flag("--silentAudio", opts.silentAudio,
+                 "Use a pretend device without any hardware behind it, for tests");
     app.add_option("-L,--latency", opts.latencyMs,
                    "Milliseconds from capture to the receivers' speakers, the same for every receiver")
         ->check(CLI::PositiveNumber);
@@ -260,7 +250,7 @@ std::optional<int> parseOptions(int argc, char** argv, const AudioContext& audio
         ->check(CLI::ValidIPV4);
     app.add_option("-p,--multicastPort", opts.multicastPort, "Multicast port");
 
-    // What CLI11_PARSE expands to; CLI::Success from the flags above lands here too.
+    // What CLI11_PARSE expands to.
     try {
         app.parse(argc, argv);
     } catch (const CLI::ParseError& e) {
@@ -287,25 +277,29 @@ std::optional<net::Interface> openSocket(udp::socket& tx, const Options& opts) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    Options opts;
+    if (const auto exitCode = parseOptions(argc, argv, opts)) {
+        return *exitCode;
+    }
+    if (opts.enumInterfaces) {
+        net::printInterfaces(std::cout);
+        return 0;
+    }
+
     AudioContext audio;
-    if (!audio.init()) {
+    if (!audio.init(opts.silentAudio)) {
         std::cerr << "Failed to initialise the audio context\n";
         return exit_code::kAudio;
     }
-    if (audio.captureCount() == 0) {
-        std::cerr << "No audio capture devices available\n";
+    if (opts.enumDevices) {
+        audio.printCapture(std::cout);
+        return 0;
+    }
+    const auto deviceIndex = audio.selectCapture(opts.deviceIndex, opts.deviceName, std::cerr);
+    if (!deviceIndex) {
         return exit_code::kAudio;
     }
-
-    Options opts;
-    if (const auto exitCode = parseOptions(argc, argv, audio, opts)) {
-        return *exitCode;
-    }
-
-    if (opts.inputDeviceIndex >= audio.captureCount()) {
-        std::cerr << "Input device with index " << opts.inputDeviceIndex << " not available\n";
-        return exit_code::kAudio;
-    }
+    std::cout << "Using audio input device " << audio.captureInfo(*deviceIndex).name << "\n";
 
     asio::io_context io;
     udp::socket tx(io);
@@ -358,7 +352,7 @@ int main(int argc, char** argv) {
     };
 
     AudioRecorder recorder;
-    if (!recorder.open(audio, audio.captureInfo(opts.inputDeviceIndex).id, recorderConfig, onCapture, &state)) {
+    if (!recorder.open(audio, audio.captureInfo(*deviceIndex).id, recorderConfig, onCapture, &state)) {
         std::cerr << "Failed to open the selected input device\n";
         return exit_code::kAudio;
     }

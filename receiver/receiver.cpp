@@ -29,7 +29,11 @@ using asio::ip::udp;
 namespace {
 
 struct Options {
-    unsigned int outputDeviceIndex = 0;
+    bool enumDevices = false;
+    bool enumInterfaces = false;
+    std::optional<ma_uint32> deviceIndex;
+    std::string deviceName;
+    bool silentAudio = false;
     unsigned int periodSizeInFrames = streaming::kPeriodSizeInFrames;
     // From the start of a callback to its sound leaving the speaker. Differs per
     // device, driver and buffer setting, and miniaudio does not report it
@@ -42,35 +46,21 @@ struct Options {
     unsigned short multicastPort = streaming::kDefaultAudioPort;
 };
 
-void enumerateOutputDevices(const AudioContext& audio) {
-    for (ma_uint32 deviceIndex = 0; deviceIndex < audio.playbackCount(); deviceIndex += 1) {
-        const ma_device_info& info = audio.playbackInfo(deviceIndex);
-        std::cout << deviceIndex << " - " << info.name
-                  << (info.isDefault ? " (default)" : "") << "\n";
-    }
-}
-
-// Returns an exit code if the program should end here (--help, enumeration,
-// bad input), nothing if it should go on.
-std::optional<int> parseOptions(int argc, char** argv, const AudioContext& audio, Options& opts) {
+// Returns an exit code if the program should end here (--help, bad input),
+// nothing if it should go on.
+std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
     CLI::App app{"Receiver"};
     argv = app.ensure_utf8(argv);
 
-    app.add_flag("--enumOutputDevices",
-        [&audio] (int64_t) {
-            enumerateOutputDevices(audio);
-            throw CLI::Success();
-        }, "Enumerate audio output devices")
-        ->trigger_on_parse();
-    app.add_flag("--enumNetworkInterfaces",
-        [] (int64_t) {
-            net::printInterfaces(std::cout);
-            throw CLI::Success();
-        }, "Enumerate network interfaces")
-        ->trigger_on_parse();
+    app.add_flag("--enumOutputDevices", opts.enumDevices, "List the audio output devices and exit");
+    app.add_flag("--enumNetworkInterfaces", opts.enumInterfaces, "List the network interfaces and exit");
 
-    app.add_option("-o,--outputDeviceIndex", opts.outputDeviceIndex, "Index of the audio output device")
-        ->required();
+    auto* index = app.add_option("-o,--outputDeviceIndex", opts.deviceIndex, "Index of the audio output device");
+    app.add_option("--outputDevice", opts.deviceName,
+                   "Name of the audio output device, or an unambiguous part of it; the default device if neither is given")
+        ->excludes(index);
+    app.add_flag("--silentAudio", opts.silentAudio,
+                 "Use a pretend device without any hardware behind it, for tests");
     app.add_option("-f,--periodSizeInFrames", opts.periodSizeInFrames, "Period size in frames")
         ->check(CLI::PositiveNumber);
     app.add_option("--outputLatency", opts.outputLatencyMs,
@@ -85,7 +75,7 @@ std::optional<int> parseOptions(int argc, char** argv, const AudioContext& audio
         ->check(CLI::ValidIPV4);
     app.add_option("-p,--multicastPort", opts.multicastPort, "Multicast port");
 
-    // What CLI11_PARSE expands to; CLI::Success from the flags above lands here too.
+    // What CLI11_PARSE expands to.
     try {
         app.parse(argc, argv);
     } catch (const CLI::ParseError& e) {
@@ -111,9 +101,8 @@ StreamSource resolveSource(const Options& opts) {
 }
 
 // Waits for a stream, plays it, and waits for the next, until a signal arrives.
-void receive(ControlLoop& loop, AudioContext& audio, const Options& opts, std::ostream* log) {
-    const ma_device_id& device = audio.playbackInfo(opts.outputDeviceIndex).id;
-
+void receive(ControlLoop& loop, AudioContext& audio, const ma_device_id& device, const Options& opts,
+             std::ostream* log) {
     while (!loop.shuttingDown()) {
         const StreamSource source = resolveSource(opts);
         std::cout << "Waiting for a stream on " << source.audio << "\n";
@@ -146,25 +135,29 @@ void receive(ControlLoop& loop, AudioContext& audio, const Options& opts, std::o
 }  // namespace
 
 int main(int argc, char** argv) {
+    Options opts;
+    if (const auto exitCode = parseOptions(argc, argv, opts)) {
+        return *exitCode;
+    }
+    if (opts.enumInterfaces) {
+        net::printInterfaces(std::cout);
+        return 0;
+    }
+
     AudioContext audio;
-    if (!audio.init()) {
+    if (!audio.init(opts.silentAudio)) {
         std::cerr << "Failed to initialise the audio context\n";
         return exit_code::kAudio;
     }
-    if (audio.playbackCount() == 0) {
-        std::cerr << "No audio playback devices available\n";
+    if (opts.enumDevices) {
+        audio.printPlayback(std::cout);
+        return 0;
+    }
+    const auto deviceIndex = audio.selectPlayback(opts.deviceIndex, opts.deviceName, std::cerr);
+    if (!deviceIndex) {
         return exit_code::kAudio;
     }
-
-    Options opts;
-    if (const auto exitCode = parseOptions(argc, argv, audio, opts)) {
-        return *exitCode;
-    }
-
-    if (opts.outputDeviceIndex >= audio.playbackCount()) {
-        std::cerr << "Output device with index " << opts.outputDeviceIndex << " not available\n";
-        return exit_code::kAudio;
-    }
+    std::cout << "Using audio output device " << audio.playbackInfo(*deviceIndex).name << "\n";
 
     // Opened up front, so a bad path fails before anything starts.
     std::ofstream logFile;
@@ -179,7 +172,7 @@ int main(int argc, char** argv) {
 
     try {
         ControlLoop loop;
-        receive(loop, audio, opts, logFile.is_open() ? &logFile : nullptr);
+        receive(loop, audio, audio.playbackInfo(*deviceIndex).id, opts, logFile.is_open() ? &logFile : nullptr);
     } catch (const StartupError& e) {
         std::cerr << e.what() << "\n";
         return e.exitCode();
