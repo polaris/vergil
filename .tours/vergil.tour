@@ -255,14 +255,14 @@
     },
     {
       "file": "CMakeLists.txt",
-      "line": 16,
+      "line": 17,
       "pattern": "option\\(VERGIL_WARNINGS_AS_ERRORS",
       "title": "23b · Die Schalter des Builds",
       "description": "Drei Schalter, alle aus. `VERGIL_NATIVE_ARCH` ist nur richtig, wenn das Programm auf derselben Art Rechner läuft, auf der es gebaut wird.\n\nDie Ziele heißen `sender` und `receiver`, die Programme `vergil-sender` und `vergil-receiver`. In `/usr/local/bin` wäre `receiver` zu allgemein. Den Namen setzt `receiver/CMakeLists.txt`."
     },
     {
       "file": "CMakeLists.txt",
-      "line": 107,
+      "line": 108,
       "pattern": "foreach\\(service sender receiver\\)",
       "title": "24 · Installieren, ohne etwas zu überschreiben",
       "description": "*Antwort zu 23:* Damit der Build heute und in einem Jahr dasselbe ergibt, auf dem eigenen Rechner wie in der CI. Eine neue Version kommt dann bewusst dazu, als eigene Änderung in der Historie, und wenn danach etwas nicht mehr geht, sieht man, woran es liegt.\n\n---\n\n**Worauf achten**\n- Die Programme kommen auf jedem System nach `bin`. Dienste und Einstellungen gibt es nur unter Linux dazu.\n- `configure_file` ersetzt die Platzhalter `@…@` in der Vorlage. So steht im Dienst der Pfad, unter dem das Programm wirklich liegt.\n- Eine Einstellungsdatei wird nur angelegt, wenn noch keine da ist. Ein einfaches `install(FILES …)` würde bei jedem Update die gemessene Latenz mit einer Null überschreiben.\n- `DESTDIR` steht nur in der Prüfung. `file(INSTALL …)` setzt es selbst davor.\n\n**Ausprobieren:** Führe unter Linux zweimal `DESTDIR=/tmp/probe cmake --install build/build/Release` aus. Beim zweiten Mal steht dort „Keeping: /tmp/probe/etc/vergil/receiver.toml“, und das eigene System bleibt unberührt.\n\n**Frage:** Eine neue Version kennt eine Einstellung mehr, eine andere ist weggefallen. Was merkt jemand, dessen alte Datei erhalten blieb?\n\n*Handbuch: Kapitel 12, Abschnitt „Bauen und installieren“.*"

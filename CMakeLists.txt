@@ -6,7 +6,8 @@ if(WIN32)
     # Target Windows 10. NTDDI_VERSION must be set explicitly: the SDK derives only
     # NTDDI_WIN10 from _WIN32_WINNT, and the socket timestamping API
     # (SIO_TIMESTAMPING, SO_TIMESTAMP) is gated behind NTDDI_WIN10_FE.
-    add_compile_definitions(_WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A00000A)
+    # NOMINMAX keeps windows.h from defining min and max as macros.
+    add_compile_definitions(_WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A00000A NOMINMAX)
 endif()
 
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
