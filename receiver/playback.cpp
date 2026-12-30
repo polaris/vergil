@@ -4,7 +4,6 @@
 #include <cstring>
 
 #include "clock_helper.h"
-#include "clock_sync.h"
 #include "stream_defaults.h"
 
 using streaming::kBandwidth;
@@ -18,12 +17,10 @@ constexpr double kRealignMs = 5.0;
 
 }  // namespace
 
-Playback::Playback(StreamRing& ring, ReportQueue& reports, PlaybackStats& stats,
-                   const clocksync::ClockSync& clock, Gain& gain, PlayoutQueue* log)
+Playback::Playback(StreamRing& ring, ReportQueue& reports, PlaybackStats& stats, Gain& gain, PlayoutQueue* log)
 : ring_{ring}
 , reports_{reports}
 , stats_{stats}
-, clock_{clock}
 , gain_{gain}
 , log_{log} {
 }
@@ -43,12 +40,9 @@ void Playback::configure(const Config& config) {
     });
 }
 
-void Playback::callback(void* user, void* output, ma_uint32 frameCount) {
-    static_cast<Playback*>(user)->play(static_cast<std::int16_t*>(output), frameCount);
-}
-
-void Playback::play(std::int16_t* output, ma_uint32 frameCount) {
-    const double t = trackDeviceClock(frameCount);
+void Playback::play(std::int16_t* output, ma_uint32 frameCount, Clock::time_point now,
+                    const std::optional<ClockMapping>& mapping) {
+    const double t = trackDeviceClock(frameCount, now);
 
     for (NetReport report; reports_.pop(report); ) {
         if (report.restart) {
@@ -57,7 +51,7 @@ void Playback::play(std::int16_t* output, ma_uint32 frameCount) {
         timeline_.add(report);
     }
 
-    const auto error = timingError(t);
+    const auto error = timingError(t, mapping);
     const auto step = loop_.update(t, error, ring_.availableRead(), resampler_.inputFor(frameCount));
     publishLoop();
 
@@ -107,8 +101,8 @@ void Playback::play(std::int16_t* output, ma_uint32 frameCount) {
 }
 
 // Smoothed start time of this callback, in seconds since origin.
-double Playback::trackDeviceClock(ma_uint32 frameCount) {
-    const double t = toSeconds(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - config_.origin));
+double Playback::trackDeviceClock(ma_uint32 frameCount, Clock::time_point now) {
+    const double t = toSeconds(std::chrono::duration_cast<std::chrono::nanoseconds>(now - config_.origin));
     // Also true on the first call. miniaudio does not promise a fixed callback
     // size, and the filter assumes one, so it starts over when the size changes.
     if (frameCount != timeFilter_.framesPerPeriod()) {
@@ -128,10 +122,10 @@ double Playback::trackDeviceClock(ma_uint32 frameCount) {
 // The rate loop's error (see rate_loop.h): how far the frame due at the
 // speaker when this callback is heard lies ahead of the next frame played,
 // in sender frames. Nothing until there is a clock mapping and a timeline.
-std::optional<double> Playback::timingError(double tD) {
+std::optional<double> Playback::timingError(double tD, const std::optional<ClockMapping>& mapping) {
     // The seqlock read can fail while the clock-sync thread writes; the last
     // mapping is then a fraction of a second old, which is fine.
-    if (const auto mapping = clock_.mapping()) {
+    if (mapping) {
         if (mapping_ && mapping->generation != mapping_->generation) {
             startOver();        // a fresh estimate may have jumped: re-align to it
             stats_.clockSteps.fetch_add(1, std::memory_order_relaxed);

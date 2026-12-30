@@ -10,6 +10,8 @@ add_executable(vergil_tests
     test_audio_packet.cpp
     test_resampler.cpp
     test_rate_loop.cpp
+    test_playback.cpp
+    ${PROJECT_SOURCE_DIR}/receiver/playback.cpp
     test_presentation_timeline.cpp
     test_test_signal.cpp
     test_stream_assembler.cpp
@@ -22,7 +24,7 @@ add_executable(vergil_tests
 )
 
 target_compile_features(vergil_tests PRIVATE cxx_std_20)
-target_include_directories(vergil_tests PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_include_directories(vergil_tests PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/receiver)
 
 target_compile_definitions(vergil_tests PRIVATE FRAME_RING_CHECKS=1)
 
