@@ -4,6 +4,8 @@ Low-latency, synchronized audio streaming over LAN multicast, written in C++20.
 
 One **sender** captures audio from an input device and multicasts it as UDP packets. Any number of **receivers** play it, all at the same moment: each packet carries a presentation time on the sender's clock, every receiver locks to that clock with a PTP-style protocol, and an adaptive resampler steers playback so that each frame leaves the speaker exactly when it is due. Vergil runs on macOS, Linux and Windows.
 
+Receivers find the sender by themselves, repair lost packets, and can be turned up and down over the network, so a few Raspberry Pis with speakers make a multiroom system.
+
 ## How it works
 
 ```
@@ -24,6 +26,8 @@ One **sender** captures audio from an input device and multicasts it as UDP pack
 - **Time filters.** Audio callbacks arrive with jitter. A delay-locked loop (DLL) smooths the callback times of the sender's capture device and the receiver's playback device into clean, drift-tracking clocks.
 - **Presentation time.** The sender stamps each packet with the time its first frame should leave the speakers: the capture time plus a fixed latency `L` (100 ms by default). This is the same moment for every receiver.
 - **Adaptive resampling.** On each callback, the receiver works out which input frame should be playing now, compares it with the frame about to be played, and adjusts the resampling ratio by at most ±0.5 %. A windowed-sinc resampler with fractional position tracking applies the ratio. Errors larger than 5 ms trigger a re-alignment instead of a slow correction.
+- **Loss repair.** After every fourth packet, the sender adds a parity packet (XOR, interleaved over two groups). A receiver can rebuild any single lost packet and any two in a row from it. Packets that arrive out of order are put back in order.
+- **Discovery and control.** Senders and receivers announce themselves once per second on a third multicast group, `239.255.0.3:12347`. Receivers take the stream's address from there, and `vergil-ctl` sets their volume.
 - **Real-time friendly.** The audio threads do not lock or allocate. Data moves between threads through lock-free single-producer/single-consumer rings, and the audio and network threads ask the OS for real-time priority.
 
 The control loops follow Fons Adriaensen's papers:
@@ -37,7 +41,8 @@ The control loops follow Fons Adriaensen's papers:
 - CMake 3.21 or later
 - [Conan 2](https://conan.io) to install the dependencies: [Asio](https://think-async.com/Asio/), [miniaudio](https://miniaud.io), [CLI11](https://github.com/CLIUtils/CLI11) and [Catch2](https://github.com/catchorg/Catch2)
 - A network that carries IPv4 multicast between sender and receivers
-- Optional: Python 3 for clang-tidy and the playout comparison tool (which also needs NumPy)
+- Optional: Python 3 for clang-tidy, the smoke test, the CodeTour generator and the playout comparison tool (which also needs NumPy)
+- Optional: [Typst](https://typst.app) for the documents in [`docs/`](docs)
 
 ## Building
 
@@ -55,7 +60,7 @@ cmake --build --preset conan-release
 ctest --preset conan-release --output-on-failure
 ```
 
-With a single-config generator (Makefiles, Ninja), the binaries end up in `build/build/Release/<target>/`, for example `build/build/Release/sender/sender`.
+With a single-config generator (Makefiles, Ninja), the binaries end up in `build/build/Release/<target>/`, for example `build/build/Release/sender/vergil-sender`. `cmake --install build/build/Release` copies them to `/usr/local/bin`.
 
 ### CMake options
 
@@ -70,58 +75,114 @@ Release builds use link-time optimization when the toolchain supports it.
 
 ## Usage
 
-### 1. Find devices and interfaces
+### Quick start
 
 ```sh
-sender   --enumInputDevices        # audio inputs, by index
-receiver --enumOutputDevices       # audio outputs, by index
-sender   --enumNetworkInterfaces   # multicast-capable interfaces
+vergil-sender                      # on the host with the audio input
+vergil-receiver                    # on every host with speakers
 ```
 
-### 2. Start the sender
+Both use the default audio device. The receiver looks for a sender, plays its stream, and looks for the next one when the stream ends, so it does not matter which starts first. The packets carry the sample rate and channel count; a receiver needs no settings for them. Stop either program with Ctrl+C.
+
+To choose devices and interfaces, list them first:
 
 ```sh
-sender -i 0 -n en0
+vergil-sender   --enumInputDevices
+vergil-receiver --enumOutputDevices
+vergil-sender   --enumNetworkInterfaces
+
+vergil-sender   --inputDevice "USB Audio" -n en0
+vergil-receiver --outputDevice "Headphones" --name kitchen
 ```
 
-### 3. Start one or more receivers
+A part of a device's name is enough if only one device matches. On a host with more than one network, the sender needs `-n`; a receiver uses the interface it hears the sender on.
+
+### Volume
 
 ```sh
-receiver -o 1 -n en0
+vergil-ctl list                    # senders and receivers on the network
+vergil-ctl volume kitchen 40       # percent
+vergil-ctl mute all
+vergil-ctl unmute all
 ```
 
-The receiver prints a status line with clock-sync quality, buffer fill, and loss and timing counters. Stop either program with Ctrl+C.
+A receiver starts at `--volume` and does not remember later changes. The control channel has no authentication: anyone on the network can use it.
 
-The packets carry the stream's sample rate and channel count, so a receiver needs no settings for them. It waits until a stream appears, sets up its device for it, and starts over when the format changes or the stream ends. Sender and receivers must speak the same protocol version; a receiver says so if they do not.
+### Setting the output latency
+
+Sound leaves the speaker some milliseconds after the audio callback, and how many depends on the device. Receivers with different devices only play together once each knows its own value. `vergil-calibrate` measures it with a microphone:
+
+```sh
+vergil-sender --testSignal                     # a noise burst every second instead of the input
+vergil-calibrate --inputDevice "Microphone"    # on any host in the network
+```
+
+It listens to one receiver after the other, mutes the rest meanwhile, and suggests an `outputLatency` for each. It also shows how far apart the speakers are, so a second run checks the result. Use the same microphone at the same distance from every speaker: its own latency is then the same in all values and does no harm. `-r kitchen` measures one receiver only.
+
+### Running as a service
+
+On Linux, `sudo cmake --install build/build/Release` also installs systemd units and their settings:
+
+```sh
+sudo nano /etc/vergil/receiver.toml            # name, device, outputLatency ...
+sudo systemctl daemon-reload
+sudo systemctl enable --now vergil-receiver    # or vergil-sender
+journalctl -u vergil-receiver -f
+```
+
+The settings files hold the long options without the dashes, one per line. An unknown name is an error. Installing again keeps files that are already there. The services run as a user of their own in the `audio` group and talk to ALSA directly, so a desktop sound server must not occupy the device.
+
+### Several senders
+
+Two streams need groups of their own, and names to tell them apart:
+
+```sh
+vergil-sender --name studio
+vergil-sender --name attic --multicastGroup 239.255.1.1 --clockGroup 239.255.1.2
+vergil-receiver --sender attic
+```
 
 ### Sender options
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `-i, --inputDeviceIndex` | required | Index of the audio input device |
-| `-L, --latency` | `100` | Milliseconds from capture to the receivers' speakers, the same for every receiver. Must stay below about 300 ms at 48 kHz, the receiver's buffer. |
-| `-n, --networkInterface` | auto | Network interface to send on. Required if more than one interface qualifies. |
-| `-m, --multicastGroup` | `239.255.0.1` | Multicast group for audio |
-| `-p, --multicastPort` | `12345` | Multicast port for audio |
-| `--kernelTimestamps` | off | Clock sync: use kernel receive timestamps where available |
+| `-i, --inputDeviceIndex` | default device | Index of the audio input device |
+| `--inputDevice` | default device | Its name, or an unambiguous part of it |
+| `-L, --latency` | `100` | Milliseconds from capture to the receivers' speakers, the same for every receiver. At most about 600 ms at 48 kHz, the receiver's buffer. |
+| `--fec` | `4` | Packets per parity packet. Fewer repair more losses but cost more traffic; `0` sends none. |
+| `--fecStride` | `2` | How many consecutive losses parity can repair |
 | `--testSignal` | off | Sends a 10 ms noise burst at the start of every second instead of the input, for measurements |
+| `--name` | host name | How receivers find this sender |
+| `-n, --networkInterface` | auto | Network interface to send on. Required if more than one interface qualifies. |
+| `-m, --multicastGroup`, `-p, --multicastPort` | `239.255.0.1`, `12345` | Multicast group and port for audio |
+| `--clockGroup`, `--clockPort` | `239.255.0.2`, `12346` | Multicast group and port for clock sync |
 
 ### Receiver options
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `-o, --outputDeviceIndex` | required | Index of the audio output device |
+| `-o, --outputDeviceIndex` | default device | Index of the audio output device |
+| `--outputDevice` | default device | Its name, or an unambiguous part of it |
+| `--outputLatency` | `0` | Milliseconds from the audio callback to the sound leaving the speaker; see [above](#setting-the-output-latency) |
+| `--name` | host name | Name for `vergil-ctl` |
+| `--sender` | first one found | Name of the sender to play |
+| `--volume` | `100` | Volume to start with, in percent |
 | `-f, --periodSizeInFrames` | `240` | Period size in frames |
-| `--outputLatency` | `0` | Milliseconds from the audio callback to the sound leaving the speaker. Measure it per receiver: miniaudio does not report it reliably. |
 | `--log` | none | Writes a CSV row per callback: when it is heard and how far off it plays |
-| `-n, --networkInterface` | auto | Network interface to receive on. Required if more than one interface qualifies. |
-| `-m, --multicastGroup` | `239.255.0.1` | Multicast group for audio |
-| `-p, --multicastPort` | `12345` | Multicast port for audio |
-| `--kernelTimestamps` | off | Clock sync: use kernel receive timestamps where available |
+| `-n, --networkInterface` | auto | Network interface; by default the one a sender is heard on |
+| `-m`, `-p`, `--clockGroup`, `--clockPort` | from the sender | As for the sender. With any of these, the receiver does not look for a sender. |
 
-Clock sync always uses `239.255.0.2:12346`. Turn on `--kernelTimestamps` on all nodes or on none: if only one side uses kernel stamps, the path delay is measured asymmetrically, which biases the clock offset.
+### Options of both
 
-On Linux, real-time thread priority needs `CAP_SYS_NICE` or a suitable `rtprio` limit. Without it the threads keep their normal priority and the programs still run.
+| Option | Description |
+| --- | --- |
+| `--config` | Reads options from a file |
+| `--kernelTimestamps` | Clock sync: use kernel receive timestamps where available. Turn it on on all nodes or on none: if only one side uses kernel stamps, the path delay is measured asymmetrically, which biases the clock offset. |
+| `--silentAudio` | Uses a pretend device without hardware, for tests; `--silentAudioDrift` sets how far its clock is off, in ppm |
+
+Sender and receivers must speak the same protocol version; a receiver says so if they do not.
+
+On Linux, real-time thread priority needs `CAP_SYS_NICE` or a suitable `rtprio` limit; the systemd units set one. Without it the threads keep their normal priority and the programs still run.
 
 ### Exit codes
 
@@ -131,33 +192,50 @@ On Linux, real-time thread priority needs `CAP_SYS_NICE` or a suitable `rtprio` 
 | `1` | Network error: no usable interface, or a socket or the clock sync failed |
 | `2` | Audio error: no usable device, or it failed to open or start |
 | `3` | A file to write could not be opened |
+| `4` | `vergil-ctl`, `vergil-calibrate`: a sender or receiver did not answer or is not usable |
+| `5` | `vergil-calibrate`: interrupted before it had a result |
+
+Values above 100 come from the command-line parser: a wrong option, or a settings file that is missing or has an unknown entry.
 
 ## Measuring synchronization
 
 To see how closely receivers on **one host** play together:
 
 ```sh
-sender   -i 0 --testSignal
-receiver -o 1 --log a.csv
-receiver -o 2 --log b.csv
+vergil-sender   --testSignal
+vergil-receiver -o 1 --name a --log a.csv
+vergil-receiver -o 2 --name b --log b.csv
 
 python3 tools/compare_playout.py a.csv b.csv
 ```
 
-On a single host, local time and master time are the same, so the script can separate each receiver's clock-sync error from its rate-loop error and report the offset between receivers over time. Output latency does not appear in the logs. To include it, record the speakers and cross-correlate the test signal's noise bursts.
+On a single host, local time and master time are the same, so the script can separate each receiver's clock-sync error from its rate-loop error and report the offset between receivers over time. Output latency does not appear in the logs; `vergil-calibrate` includes it.
+
+`tools/smoke_test.py` does the same without audio hardware and fails if a receiver loses packets, runs dry or plays out of step:
+
+```sh
+python3 tools/smoke_test.py --bin-dir build/build/Release -n en0
+```
+
+It needs a host that is not busy. When other programs hold up threads for tens of milliseconds, the test fails for that reason alone.
 
 ## Project layout
 
 | Path | Contents |
 | --- | --- |
 | [`sender/`](sender) | Capture, packetizing and the clock-sync master |
-| [`receiver/`](receiver) | Reception, presentation timeline, rate loop, resampling and playback, plus the status line |
+| [`receiver/`](receiver) | Finding a sender, reception, playback, and the status line |
 | [`clocksync/`](clocksync) | PTP-style clock synchronization: messages, servo and timestamped sockets |
-| [`streaming/`](streaming) | Audio packet header encoding and decoding |
+| [`streaming/`](streaming) | Audio packet format, loss repair, and putting received packets back in order |
+| [`control/`](control) | Announcements and volume control over the network |
+| [`ctl/`](ctl) | `vergil-ctl` |
+| [`calibrate/`](calibrate) | `vergil-calibrate` and its analysis of recordings |
 | [`netint/`](netint) | Network interface enumeration and multicast socket setup |
 | [`include/`](include) | Shared headers: lock-free rings, time filter, resampler, rate loop and more |
 | [`tests/`](tests) | Catch2 unit tests |
-| [`tools/`](tools) | `compare_playout.py` and the clang-tidy report script |
+| [`tools/`](tools) | Smoke test, `compare_playout.py` and the clang-tidy report script |
+| [`packaging/`](packaging) | systemd units and commented settings files |
+| [`docs/`](docs) | System handbook and code tour, in German, as Typst sources |
 | [`dll/`](dll) | Experiment that applies the DLL time filter to a playback device's callbacks |
 | [`clocksync-demo/`](clocksync-demo) | Runs clock sync on its own, as master or slave |
 | [`netint-demo/`](netint-demo) | Lists interfaces and opens a multicast sender and receiver |
@@ -178,6 +256,17 @@ cmake --build --preset conan-release --target clang-tidy
 ```
 
 The target needs a Makefile or Ninja generator. On Windows, add `-c tools.cmake.cmaketoolchain:generator=Ninja` to the `conan install` step and run from a Developer Command Prompt.
+
+### Documents
+
+The handbook explains the system and its design; the tour walks through the code and the configuration, station by station. Both quote the sources, so they are built from the repository root:
+
+```sh
+typst compile --root . docs/handbuch/handbuch.typ
+typst compile --root . docs/tour/tour.typ
+```
+
+The tour is also available as a [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.codetour) for VS Code in `.tours/vergil.tour`. It is generated by `docs/tour/codetour.py`, which stops if a place in the code that the tour points at no longer exists.
 
 ## License
 
