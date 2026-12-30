@@ -1,0 +1,26 @@
+# Settings of a Vergil sender, read by vergil-sender --config.
+# Every long command-line option works here, without the dashes; see
+# vergil-sender --help. Lines that start with # are ignored.
+
+# How receivers find this sender. The host name if not set.
+#name = "studio"
+
+# The audio device, or an unambiguous part of its name; the default device if
+# not set. vergil-sender --enumInputDevices lists them.
+#inputDevice = "USB Audio"
+
+# Milliseconds from capture to the speakers, the same for all receivers. More
+# makes playback robust against a slow network, less shortens the delay.
+latency = 100
+
+# Packets per parity packet, and how many losses in a row they can repair.
+# fec = 0 turns the correction off, for a wired network.
+fec = 4
+fecStride = 2
+
+# A sender needs its network named if the host has more than one.
+#networkInterface = "eth0"
+
+# A second sender on the same network needs groups of its own.
+#multicastGroup = "239.255.1.1"
+#clockGroup = "239.255.1.2"

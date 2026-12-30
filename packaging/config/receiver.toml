@@ -1,0 +1,23 @@
+# Settings of a Vergil receiver, read by vergil-receiver --config.
+# Every long command-line option works here, without the dashes; see
+# vergil-receiver --help. Lines that start with # are ignored.
+
+# How this receiver appears in vergil-ctl. The host name if not set.
+#name = "kitchen"
+
+# The sender to play. The first one found if not set.
+#sender = "studio"
+
+# The audio device, or an unambiguous part of its name; the default device if
+# not set. vergil-receiver --enumOutputDevices lists them.
+#outputDevice = "USB Audio"
+
+# Milliseconds from the audio callback to the sound leaving the speaker.
+# Measure it with vergil-calibrate: until then this receiver plays late.
+outputLatency = 0
+
+# Volume after a start, in percent. vergil-ctl changes it while running.
+volume = 100
+
+# Only on a host with several networks where the wrong one gets used.
+#networkInterface = "eth0"

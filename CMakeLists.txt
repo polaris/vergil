@@ -94,3 +94,25 @@ add_subdirectory(ctl)
 
 enable_testing()
 add_subdirectory(tests)
+
+# cmake --install puts the programs into bin, and on Linux the systemd services
+# and their settings where systemd and the administrator look for them.
+include(GNUInstallDirs)
+install(TARGETS sender receiver vergil-ctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(VERGIL_CONFIG_DIR "/etc/vergil" CACHE PATH "Where the services read their settings")
+    set(VERGIL_SYSTEMD_DIR "/etc/systemd/system" CACHE PATH "Where the systemd units are installed")
+    foreach(service sender receiver)
+        configure_file(packaging/systemd/vergil-${service}.service.in vergil-${service}.service @ONLY)
+        install(FILES ${PROJECT_BINARY_DIR}/vergil-${service}.service DESTINATION ${VERGIL_SYSTEMD_DIR})
+        # An update must not overwrite settings somebody has made.
+        install(CODE "
+            set(target \"\$ENV{DESTDIR}${VERGIL_CONFIG_DIR}/${service}.toml\")
+            if(EXISTS \"\${target}\")
+                message(STATUS \"Keeping: \${target}\")
+            else()
+                file(INSTALL \"${PROJECT_SOURCE_DIR}/packaging/config/${service}.toml\" DESTINATION \"${VERGIL_CONFIG_DIR}\")
+            endif()")
+    endforeach()
+endif()
