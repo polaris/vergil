@@ -46,9 +46,6 @@ void drainSamples() {
     }
 }
 
-// state() and quality are deliberately absent: ClockSync::state() is still a
-// stub that returns State{}, so printing them would read "unsynced, quality 0"
-// on a perfectly healthy link.
 // The gate is empty until the servo has enough delay samples; a master never
 // feeds the servo, so for it this stays "-" for the whole run.
 std::string formatGate(const std::optional<double>& gate) {
@@ -58,8 +55,10 @@ std::string formatGate(const std::optional<double>& gate) {
     return out.str();
 }
 
-void printStatus(const clocksync::Stats& s) {
+void printStatus(State state, const clocksync::Stats& s) {
     std::cerr << "status"
+              << "  state=" << toString(state.value)
+              << "  quality=" << s.quality
               << "  offset=" << s.offset * 1e6 << "us"
               << "  path=" << s.pathDelay * 1e6 << "us"
               << "  gate=" << formatGate(s.gateThreshold)
@@ -191,7 +190,7 @@ int main(int argc, char** argv) {
         asio::steady_timer status{wait, kStatusInterval};
         std::function<void(const asio::error_code&)> tick = [&](const asio::error_code& ec) {
             if (ec) return;
-            printStatus(cs.stats());
+            printStatus(cs.state(), cs.stats());
             status.expires_at(status.expiry() + kStatusInterval);
             status.async_wait(tick);
         };

@@ -193,6 +193,9 @@ void StatusReporter::appendClock(std::ostringstream& line) const {
         return;
     }
     line << std::showpos << std::setprecision(1) << clock_.stats().offset * 1e6 << std::noshowpos << " us";
+    if (const State state = clock_.state(); state.value != State::Locked) {
+        line << ' ' << toString(state.value);
+    }
 }
 
 // The rate loop's correction should settle on the drift; its error, how far
