@@ -116,6 +116,7 @@ Der Empfänger schreibt jede Sekunde eine Zeile, auf dem Terminal immer an diese
     [`lead`], [wie lange vor ihrem Termin Pakete ankommen], [Minimum deutlich über 0],
     [`headroom`], [Reserve im Ring in Frames, schlechtester Moment], [deutlich über 0],
     [`recovered`, `lost`], [reparierte und endgültig verlorene Pakete], [`lost` steht still],
+    [`drops`], [Pakete, für die im Ring kein Platz war, weil die Soundkarte zu lange keinen Ton abholte], [steht nach dem Start still],
     [`underruns`], [Frames, die als Stille ausgegeben wurden], [steht still],
   ),
   caption: [Die Statuszeile. Seltene Ereignisse wie `realigns` erscheinen erst, wenn sie einmal vorkamen.],
