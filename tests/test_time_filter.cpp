@@ -143,3 +143,38 @@ TEST_CASE("a fast start settles sooner, then runs at the bandwidth", "[time_filt
     plain.update(2001 * truePeriod + 1e-3);
     REQUIRE(fast.period() - fastBefore == Approx(plain.period() - plainBefore).epsilon(1e-6));
 }
+
+TEST_CASE("callbacks held up by a busy host do not bend the line", "[time_filter]") {
+    // 5 ms periods as in the programs, and one stall of 300 ms: the callbacks
+    // it held up all run at once, then everything is on time again.
+    constexpr double kPeriod = 240 / kNominalRate;
+    TimeFilter filter;
+    filter.configure(0.05, 240, kNominalRate, 1.0, 4.0);
+    filter.reset(0.0);
+    for (int i = 1; i <= 2000; ++i) {
+        const double due = i * kPeriod;
+        const bool held = due > 1.0 && due < 1.3;       // while the filter is still fast
+        filter.update(held ? 1.3 : due);
+        REQUIRE_FALSE(filter.lost());
+        REQUIRE(filter.time() == Approx(due).margin(3e-3));
+        REQUIRE(filter.rate() == Approx(kNominalRate).epsilon(TimeFilter::kMaxDeviation * 1.01));
+    }
+    REQUIRE(filter.rate() == Approx(kNominalRate).epsilon(1e-3));
+}
+
+TEST_CASE("a filter whose callbacks stay elsewhere is lost, until it is reset", "[time_filter]") {
+    constexpr double kGap = 0.1;        // the device dropped 100 ms of audio
+    TimeFilter filter = makeFilter(0.0);
+    int updates = 0;
+    for (int i = 1; i <= 100; ++i) {
+        filter.update(i * kNominalPeriod);
+    }
+    for (int i = 101; !filter.lost(); ++i) {
+        filter.update(i * kNominalPeriod + kGap);
+        REQUIRE(++updates <= 26);       // kLostSeconds
+    }
+    filter.reset(200 * kNominalPeriod + kGap);
+    REQUIRE_FALSE(filter.lost());
+    filter.update(201 * kNominalPeriod + kGap);
+    REQUIRE(filter.error() == Approx(0.0).margin(1e-9));
+}

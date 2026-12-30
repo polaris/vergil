@@ -19,7 +19,10 @@ std::optional<streaming::StreamFormat> waitForFormat(
 
     std::function<void()> receive = [&] {
         socket.async_receive(asio::buffer(buffer), [&](const asio::error_code& ec, std::size_t n) {
-            if (ec == asio::error::operation_aborted) {
+            // Not only operation_aborted: a datagram that was already there completes
+            // without an error after the socket was closed. Arming again would then
+            // fail at once, over and over.
+            if (ec == asio::error::operation_aborted || !socket.is_open()) {
                 return;
             }
             if (!ec) {
