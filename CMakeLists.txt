@@ -17,6 +17,9 @@ option(VERGIL_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(VERGIL_NATIVE_ARCH "Optimize release builds for the host CPU (binaries are not portable)" OFF)
 option(VERGIL_SANITIZE_THREAD "Build with ThreadSanitizer (development only, needs its own build dir)" OFF)
 
+# compile_commands.json for clang-tidy, clangd and other tooling
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 if(MSVC)
     # C4324: structure padded due to alignment specifier. That padding is the point
     # of the alignas() cache-line separation in spsc_ring.h and packet_ring.h.
@@ -42,6 +45,25 @@ if(VERGIL_SANITIZE_THREAD)
     endif()
     add_compile_options(-fsanitize=thread -fno-omit-frame-pointer -g)
     add_link_options(-fsanitize=thread)
+endif()
+
+# clang-tidy target: checks all sources and writes a deduplicated report.
+# Prefers the project's .venv (see README) over PATH.
+# Override with -DVERGIL_CLANG_TIDY_EXE=/path/to/clang-tidy.
+find_program(VERGIL_CLANG_TIDY_EXE NAMES clang-tidy
+    HINTS ${PROJECT_SOURCE_DIR}/.venv/bin ${PROJECT_SOURCE_DIR}/.venv/Scripts)
+find_package(Python3 COMPONENTS Interpreter)
+# Only the Makefile and Ninja generators write compile_commands.json.
+if(VERGIL_CLANG_TIDY_EXE AND Python3_Interpreter_FOUND AND CMAKE_GENERATOR MATCHES "Makefiles|Ninja")
+    add_custom_target(clang-tidy
+        COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/clang_tidy_report.py
+            --clang-tidy ${VERGIL_CLANG_TIDY_EXE}
+            -p ${PROJECT_BINARY_DIR}
+            -o ${PROJECT_BINARY_DIR}/clang-tidy.log
+        COMMENT "Running clang-tidy on all sources"
+        VERBATIM USES_TERMINAL)
+else()
+    message(STATUS "clang-tidy target disabled: needs clang-tidy (see README), Python 3 and a Makefile or Ninja generator")
 endif()
 
 include(CheckIPOSupported)
