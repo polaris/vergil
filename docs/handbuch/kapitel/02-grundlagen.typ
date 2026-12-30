@@ -62,7 +62,7 @@ $ e = t - t_1, quad quad t_1 <- t_1 + b e + e_2, quad quad e_2 <- e_2 + c e $
 
 $ b = sqrt(2) omega, quad c = omega^2, quad omega = 2 pi B T $
 
-$B$ ist die *Bandbreite* in Hertz und $T$ die Periodendauer. Eine kleine Bandbreite glättet stark, folgt Änderungen aber langsam. Vergil beginnt mit 1 Hz, damit sich die Linie nach dem Start schnell einstellt, und wechselt nach vier Sekunden auf 0,05 Hz.
+$B$ ist die *Bandbreite* in Hertz und $T$ die Periodendauer. Eine kleine Bandbreite glättet stark, folgt Änderungen aber langsam. Vergil beginnt mit 1 Hz, damit sich die Linie nach dem Start schnell einstellt. Von dort fällt die Bandbreite stetig auf 0,05 Hz: Nach zwei Sekunden sind es noch 0,4 Hz, nach zehn 0,06 Hz.
 
 #figure(
   cetz.canvas(length: 1cm, {
@@ -86,7 +86,7 @@ $B$ ist die *Bandbreite* in Hertz und $T$ die Periodendauer. Eine kleine Bandbre
   caption: [Das Zeitfilter legt eine Linie durch die Zeiten der Callbacks. Ihre Steigung ist die wahre Periodendauer der Soundkarte, gemessen mit der Uhr des Rechners.],
 ) <abb-dll>
 
-Aus der Steigung liest man nebenbei die wahre Abtastrate der Karte ab, etwa 47.998,7 statt 48.000 Hz. Wie das Filter mit Ausreißern umgeht, steht in @kap-sender-filter.
+Aus der Steigung liest man nebenbei die wahre Abtastrate der Karte ab, etwa 47.998,7 statt 48.000 Hz. Wie das Filter mit Ausreißern und Verspätungen umgeht, steht in @kap-sender-filter.
 
 == Regelkreise <kap-grundlagen-regler>
 

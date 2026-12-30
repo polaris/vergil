@@ -118,6 +118,9 @@ Zwei oder mehr Verluste in derselben Gruppe, also zum Beispiel drei Pakete in Fo
 #fa(5)[Warum darf die Reparatur nicht länger dauern als die Latenz?][
 Das reparierte Paket käme nach seinem Termin und wäre wertlos.
 ]
+#fa(6)[Warum zählt ein verspäteter Callback höchstens 0,5 ms, ein zu früher aber ganz?][
+Ein beschäftigter Rechner kann einen Callback aufhalten, aber nicht vorziehen. „Zu spät“ sagt deshalb wenig über die Soundkarte. „Zu früh“ heißt immer, dass die Linie zu spät liegt.
+]
 
 == Zu Kapitel 7: Empfang <antworten-7>
 
