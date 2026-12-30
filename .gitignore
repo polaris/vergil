@@ -5,3 +5,4 @@ CMakeUserPresets.json
 *.log
 compile_commands.json
 .venv
+.cache
