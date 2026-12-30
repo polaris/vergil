@@ -214,7 +214,11 @@ Vergil bittet den Audiotreiber um 240 Frames je Aufruf. Bei 48 kHz läuft diese 
 
 #wo("include/time_filter.h", "void update(double t) noexcept {")
 
-#auszug("include/time_filter.h", "void update(double t) noexcept {", markiert: ("error_ = t - t1_;", "if (std::abs(error_) > outlier_)", "lost_ = t - steadySince_", "t1_ += b_ * error_ + e2_;"))
+#auszug("include/time_filter.h", "void update(double t) noexcept {", markiert: ("error_ = t - t1_;", "if (error_ > outlier_)", "lost_ = t - steadySince_", "const double counted", "lost_ = sum_ / count_"))
+
+#vorab[Wie viel von einem Fehler zählt, entscheidet `count`:]
+
+#auszug("include/time_filter.h", "    double count(double t) noexcept {", davor: 1, markiert: ("const double limit",))
 
 #vorab[Der Callback aus Station 2 ruft das Filter so auf:]
 
@@ -222,16 +226,17 @@ Vergil bittet den Audiotreiber um 240 Frames je Aufruf. Bei 48 kHz läuft diese 
 
 #achten(
   [Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.],
-  [Liegt ein Callback mehr als 20 ms daneben (bei sehr langen Perioden: mehr als zwei davon), dann war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.],
-  [Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`. Der Sender beginnt dann eine neue Session, und die Empfänger richten sich neu aus.],
+  [Kommt ein Callback mehr als 20 ms zu spät (bei sehr langen Perioden: mehr als zwei davon), dann war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.],
+  [Auch eine kleinere Verspätung zählt höchstens 0,5 ms. Ein beschäftigter Rechner ruft Callbacks zu spät auf, aber nie zu früh. Nur was zuletzt *alle* Callbacks gemeinsam zu spät waren (`least_`), zählt ganz.],
+  [Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`, ebenso Callbacks, die mehr als 20 ms zu früh kommen: Dann liegt die Linie selbst falsch. Der Sender beginnt eine neue Session, und die Empfänger richten sich neu aus.],
   [Gemessen wird die *vergangene Zeit*, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal, und der Abstand schrumpft sofort.],
 )
 
-#probieren[Setze `kOutlierSeconds` auf `10.0` und starte `callbacks held up by a busy host do not bend the line`. Der Test scheitert, weil die verspäteten Callbacks jetzt die Linie verbiegen.]
+#probieren[Setze `kLateSeconds` auf `1.0` und starte `late callbacks at any time of the start do not bend the line`. Der Test scheitert, weil verspätete Callbacks jetzt voll zählen und die Linie verbiegen.]
 
 #frage(3)[Warum darf `e2_`, die geschätzte Periodendauer, höchstens um 0,5 % vom Nennwert abweichen?]
 
-#handbuch[Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitt „Das Zeitfilter in der Praxis“.]
+#handbuch[Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitte „Das Zeitfilter in der Praxis“ und „Verspätete Callbacks“.]
 
 == Station 4: Der Sendethread
 

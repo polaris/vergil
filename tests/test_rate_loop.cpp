@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 #include <random>
 #include <vector>
 
@@ -193,6 +194,7 @@ struct SimResult {
     double meanTruth = 0.0;
     double sdTruth = 0.0;
     double startedAt = 0.0;         // master time of the first start
+    double stampLate = 0.0;         // the sender's stamps against the exact capture times, on average, seconds
 };
 
 struct SimCase {
@@ -245,17 +247,20 @@ SimResult simulate(const SimCase& c, double seconds) {
     std::vector<std::int16_t> in(4096), out(kFrames);
     SimResult result;
     bool started = false;
-    double sumCorrection = 0.0, sumTruth = 0.0, sumTruth2 = 0.0;
+    double sumCorrection = 0.0;
     int counted = 0;
+    std::vector<double> stampLate;      // stamp - exact capture time, over the last 60 s
+    std::vector<double> truth;          // frame heard - frame due, if the stamps were exact
 
     // Each packet's and each callback's times are drawn once, when it comes
     // up; drawing them again on every pass would favour early draws.
     std::uint64_t packet = 0, callback = 0;
-    double captured = 0.0, arrival = 0.0;
+    double exact = 0.0, captured = 0.0, arrival = 0.0;
     const auto nextPacket = [&] {
         // The sender's callback for this packet, then its arrival. Packets
         // never overtake each other.
-        captured = kStart + static_cast<double>(packet * kFrames) / trueSenderRate + capture(rng);
+        exact = kStart + static_cast<double>(packet * kFrames) / trueSenderRate;
+        captured = exact + capture(rng);
         arrival = std::max(arrival, captured + c.networkDelay + network(rng));
         ++packet;
     };
@@ -283,6 +288,9 @@ SimResult simulate(const SimCase& c, double seconds) {
                 senderClock.reset(captured);
             }
             timeline.add({senderClock.time() + kLatency, written, false});
+            if (captured > seconds - 60.0) {
+                stampLate.push_back(senderClock.time() - exact);
+            }
             written += kFrames;
             nextPacket();
             continue;
@@ -317,11 +325,9 @@ SimResult simulate(const SimCase& c, double seconds) {
         }
 
         // Ground truth: the frame heard first in this callback, against the
-        // frame the sender's capture clock says is due at that moment. The
-        // smoothed stamps track the capture callbacks' mean lateness, so the
-        // due frame does too.
+        // frame the sender's capture clock says is due at that moment.
         const double position = static_cast<double>(read) - resampler.inputDistance();
-        const double due = (heardAt - kLatency - kStart - kCaptureJitter / 2) * trueSenderRate;
+        const double due = (heardAt - kLatency - kStart) * trueSenderRate;
 
         resampler.setRatio(step.ratio);
         const std::size_t need = resampler.inputFor(kFrames);
@@ -338,14 +344,24 @@ SimResult simulate(const SimCase& c, double seconds) {
             sumCorrection += loop.correction();
             ++counted;
             result.maxAbsError = std::max(result.maxAbsError, std::abs(loop.error()));
-            result.maxAbsTruth = std::max(result.maxAbsTruth, std::abs(position - due));
-            sumTruth += position - due;
-            sumTruth2 += (position - due) * (position - due);
+            truth.push_back(position - due);
         }
     }
     result.meanCorrection = sumCorrection / counted;
-    result.meanTruth = sumTruth / counted;
-    result.sdTruth = std::sqrt(sumTruth2 / counted - result.meanTruth * result.meanTruth);
+
+    // The smoothed stamps run late of the exact times, because the capture
+    // callbacks do. All receivers follow the same stamps, so what they are late
+    // on average makes no difference, and what is due comes later by as much.
+    result.stampLate = std::reduce(stampLate.begin(), stampLate.end()) / static_cast<double>(stampLate.size());
+    double sum = 0.0, sum2 = 0.0;
+    for (const double t : truth) {
+        const double off = t + result.stampLate * trueSenderRate;
+        result.maxAbsTruth = std::max(result.maxAbsTruth, std::abs(off));
+        sum += off;
+        sum2 += off * off;
+    }
+    result.meanTruth = sum / counted;
+    result.sdTruth = std::sqrt(sum2 / counted - result.meanTruth * result.meanTruth);
     return result;
 }
 
@@ -369,6 +385,10 @@ TEST_CASE("closed loop: plays every frame at its presentation time", "[rate_loop
         REQUIRE(r.startedAt > 1.0 + 0.1);       // not before the first frame is due
         REQUIRE(r.startedAt < 1.0 + 0.1 + 0.05);
         REQUIRE(r.meanCorrection * 1e6 == Approx(expectedPpm).margin(5.0));
+        // The captures are 1 ms late on average. The latest of them count only
+        // up to TimeFilter::kLateSeconds.
+        REQUIRE(r.stampLate < 1.05e-3);
+        REQUIRE(r.stampLate > 0.8e-3);
         // What is left is the smoothing filters' noise on the capture and
         // wakeup jitter, measured at 0.75 to 1.25 frames rms. The sender's
         // share of it is the same on every receiver, so it shifts all of

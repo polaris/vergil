@@ -106,19 +106,26 @@ Vergil bittet den Audiotreiber um 240 Frames je Aufruf. Bei 48 kHz läuft diese 
 
 **Worauf achten**
 - Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.
-- Liegt ein Callback mehr als 20 ms daneben, war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.
-- Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`.
+- Kommt ein Callback mehr als 20 ms zu spät, war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.
+- Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`, ebenso Callbacks, die mehr als 20 ms zu früh kommen: Dann liegt die Linie selbst falsch.
 - Gemessen wird die **vergangene Zeit**, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal, und der Abstand schrumpft sofort.
 
-**Ausprobieren:** Setze `kOutlierSeconds` auf `10.0`. Dieser Test scheitert dann, weil die verspäteten Callbacks die Linie verbiegen:
+**Ausprobieren:** Setze `kLateSeconds` auf `1.0`. Dieser Test scheitert dann, weil verspätete Callbacks voll zählen und die Linie verbiegen:
 
-""" + run("callbacks held up by a busy host do not bend the line") + """
+""" + run("late callbacks at any time of the start do not bend the line") + """
 
 **Frage:** Warum darf `e2_`, die geschätzte Periodendauer, höchstens um 0,5 % vom Nennwert abweichen?
 
-*Handbuch: Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitt „Das Zeitfilter in der Praxis“.*
+*Handbuch: Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitte „Das Zeitfilter in der Praxis“ und „Verspätete Callbacks“.*
 """),
-    step("sender/sender.cpp", "s.timeFilter.update(t);", "3b · So benutzt der Sender das Filter", """
+    step("include/time_filter.h", "double count(double t) noexcept {", "3b · Was ein verspäteter Callback zählt", """
+Ein beschäftigter Rechner ruft Callbacks zu spät auf, aber nie zu früh. Deshalb zählt von einer Verspätung höchstens eine halbe Millisekunde (`kLateSeconds`), von einem zu frühen Callback dagegen der ganze Fehler.
+
+Zwei Ausnahmen stecken in dieser Funktion:
+- Was zuletzt **alle** Callbacks gemeinsam zu spät waren (`least_`), zählt ganz. Dann hat die Soundkarte ein wenig Ton verloren.
+- Callbacks desselben Augenblicks zählen als einer, mit ihrem Mittelwert. Manche Geräte verlangen mehr als einen Block auf einmal.
+"""),
+    step("sender/sender.cpp", "s.timeFilter.update(t);", "3c · So benutzt der Sender das Filter", """
 Jeder Callback gibt dem Filter seine Uhrzeit und bekommt den geglätteten Zeitpunkt zurück.
 
 Meldet das Filter verlorene Frames, beginnt der Sender eine neue Session. Die Empfänger sehen das am Kopf des nächsten Pakets und richten sich neu aus.
