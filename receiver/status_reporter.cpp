@@ -171,7 +171,8 @@ std::string StatusReporter::statusLine(const ReceiverSnapshot& snapshot) const {
         line << "--";
     }
 
-    line << "  lost " << stats.lostFrames
+    line << "  recovered " << stats.recoveredPackets
+         << "  lost " << stats.lostPackets
          << "  drops " << stats.ringDrops
          << "  underruns " << playback_.underrunFrames.load(std::memory_order_relaxed)
          << "  trimmed " << playback_.trimmedFrames.load(std::memory_order_relaxed);

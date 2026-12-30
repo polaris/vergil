@@ -15,6 +15,7 @@ struct ReceiveStats {
     std::uint64_t discontinuities = 0;  // runs of lost packets
     std::uint64_t lostPackets = 0;      // given up on and played as silence
     std::uint64_t lostFrames = 0;       // the same in frames
+    std::uint64_t recoveredPackets = 0; // lost, but rebuilt from parity packets
     std::uint64_t reordered = 0;        // arrived out of order, but in time
     std::uint64_t latePackets = 0;      // arrived after they were given up on
     std::uint64_t duplicates = 0;
