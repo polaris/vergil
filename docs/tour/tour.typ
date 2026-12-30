@@ -774,7 +774,7 @@ Synchronität hört man erst, wenn sie fehlt. Die letzten drei Stationen zeigen,
 #auszug("tests/test_stream_assembler.cpp", "TEST_CASE(\"a missing packet becomes silence once patience runs out\"", markiert: ("rig.send({0, 2, 3, 4, 5});", "values({-1, 2, 3, 4, 5, 6})", "reports[1].k == 2 * kFrames"))
 
 #achten(
-  [Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle 167 Tests in wenigen Sekunden.],
+  [Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle 181 Tests in wenigen Sekunden.],
   [`rig.send({0, 2, 3, 4, 5})` ist der ganze Versuch: Paket 1 fehlt. Nach 15 ms wartet der Empfänger noch, nach 20 ms steht an seiner Stelle Stille (`-1`).],
   [Jedes Paket trägt seine Nummer als Ton. Am Inhalt des Rings sieht man deshalb, was wo gelandet ist.],
   [Geprüft wird auch die Zeitachse: Das Paket nach der Lücke steht genau zwei Pakete weit im Strom.],

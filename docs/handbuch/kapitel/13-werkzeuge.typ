@@ -26,7 +26,7 @@ Ist nichts angegeben, entsteht ein Release-Build mit Link-Time-Optimierung. Das 
 
 == Unit-Tests <kap-werkzeuge-tests>
 
-167 Tests prüfen die Bausteine ohne Netz und ohne Soundkarte. Möglich ist das, weil diese Klassen Zeit und Daten als Argumente bekommen. Ein vertauschtes Paket nachzustellen kostet zwei Zeilen, der Rest prüft das Ergebnis:
+181 Tests prüfen die Bausteine ohne Netz und ohne Soundkarte. Möglich ist das, weil diese Klassen Zeit und Daten als Argumente bekommen. Ein vertauschtes Paket nachzustellen kostet zwei Zeilen, der Rest prüft das Ergebnis:
 
 #auszug("tests/test_stream_assembler.cpp", "TEST_CASE(\"swapped packets are put back in order\"", davor: 1)
 
@@ -37,7 +37,7 @@ Vier Tests lohnen einen eigenen Blick:
 - *Die ganze Kette im Kleinen* (`test_rate_loop.cpp`): ein simulierter Sender mit falsch gehendem Quarz, ein Netz mit Zittern, ein Empfänger mit eigener Uhr. Der Test glaubt dem Regelkreis nicht, was er über sich sagt, sondern vergleicht den gehörten mit dem gemeinten Frame.
 - *Zufällige Verluste* (`test_fec.cpp`): Pakete gehen zufällig verloren. Danach muss jedes entweder richtig oder als Stille gespielt sein, und zwar *an seiner Stelle*.
 - *Vom Paket bis zum Lautsprecher* (`test_playback.cpp`): Empfangsweg und Audiothread sind echt, nur die Soundkarte ist simuliert, und sie holt auch einmal eine Sekunde lang nichts ab. Jeder Abtastwert trägt den Zeitpunkt seiner Aufnahme. So sieht man am Ausgang, was wann zu hören ist.
-- *Der ausgelastete Rechner* (`test_time_filter.cpp`): Callbacks bleiben 300 ms liegen und kommen dann alle auf einmal. Die Zeitachse darf sich nicht verbiegen.
+- *Der ausgelastete Rechner* (`test_time_filter.cpp`): Callbacks bleiben 300 ms liegen und kommen dann alle auf einmal, oder der Rechner ist so beschäftigt, dass die meisten zu spät kommen, auch der allererste. Die Zeitachse darf sich nicht verbiegen.
 
 == Der Smoke-Test <kap-werkzeuge-smoke>
 
@@ -67,12 +67,16 @@ Der Test schlägt fehl, wenn Pakete fehlen, ein Ring leerläuft, sich ein Empfä
     [mit Netzzittern], [], [28 µs],
     [mit 2 % Verlust], [], [11 µs],
     [mit vertauschten Paketen], [], [46 µs],
+    [Zwölf Läufe mit je vier Empfängern, ruhiger Rechner], [], [zwei Empfänger eines Laufs im Median 40 µs auseinander, höchstens 280 µs],
     [2 % zufällige Verluste, 25 s], [103 Pakete verloren], [3 verloren, 97 repariert],
     [Verluste in Bündeln, 25 s], [109 Pakete verloren], [29 verloren, 79 repariert],
     [Empfänger 300 ms angehalten], [3 Neuausrichtungen, über 10 s bis zu 2,7 ms daneben], [keine Neuausrichtung, höchstens 0,35 ms],
     [Sender 300 ms angehalten], [bis zu 3,3 ms daneben], [höchstens 0,21 ms],
     [Soundkarte setzt 300 ms aus], [250 ms lang Ton zur falschen Zeit], [50 ms lang],
     [Sender neu gestartet, 550 ms Latenz], [350 ms lang Ton zur falschen Zeit], [kein falscher Ton],
+    [Alle Programme beim Start immer wieder für 2–40 ms angehalten], [bis zu 5,4 ms daneben], [höchstens 0,9 ms],
+    [ebenso, für bis zu 100 ms], [bis zu 35 ms daneben, 3,9 s lang über 5 ms], [höchstens 1,2 ms],
+    [Empfänger immer wieder 20–100 ms ohne Prozessor], [bis zu 69 ms daneben, 8,3 s lang über 5 ms], [höchstens 3,8 ms],
     [Kalibrierung, zwei virtuelle Räume mit 30 ms Unterschied], [], [30,16 ms gemessen, Streuung 0,05–0,06 ms],
     [ThreadSanitizer: alle Tests und Smoke-Test], [], [kein Bericht],
   ),
