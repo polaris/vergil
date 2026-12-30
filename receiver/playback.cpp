@@ -16,6 +16,9 @@ namespace {
 // Further off than this, the receiver re-aligns instead of steering back.
 constexpr double kRealignMs = 5.0;
 
+// Room kept free in the ring while waiting for the clock: several packets.
+constexpr std::size_t kSpareFrames = 2048;
+
 }  // namespace
 
 Playback::Playback(StreamRing& ring, ReportQueue& reports, PlaybackStats& stats,
@@ -59,6 +62,15 @@ void Playback::play(std::int16_t* output, ma_uint32 frameCount) {
     const auto step = loop_.update(t, error, ring_.availableRead(), resampler_.inputFor(frameCount));
     publishLoop();
 
+    if (!error) {
+        // Without a clock there is no telling which frame is due. Keep the
+        // newest, which cover any latency that fits the ring, and make room:
+        // playing can then start as soon as the clock is known.
+        const std::size_t fill = ring_.availableRead();
+        if (fill > kRingFrames - kSpareFrames) {
+            (void)ring_.discard(fill - (kRingFrames - kSpareFrames));
+        }
+    }
     if (step.trim > 0) {
         // Only this thread reads, so the fill can only have grown since.
         (void)ring_.discard(step.trim);
