@@ -91,8 +91,8 @@ void StreamAssembler::onDatagram(std::span<const std::uint8_t> datagram, Clock::
     } else {
         ++stats_.reordered;
     }
-    hold(*header, payload);
-    release();
+    hold(*header, payload, arrival);
+    release(arrival);
 
     window_.addFill(ring_.availableRead());
     trackLead(arrival, header->t, mapping);
@@ -152,24 +152,26 @@ std::uint8_t* StreamAssembler::payloadOf(std::uint32_t seq) noexcept {
     return payloads_.data() + (seq % kWindow) * kMaxAudioPayload;
 }
 
-void StreamAssembler::hold(const AudioPacketHeader& header, std::span<const std::uint8_t> payload) {
+void StreamAssembler::hold(const AudioPacketHeader& header, std::span<const std::uint8_t> payload,
+                           Clock::time_point arrival) {
     slot(header.seq) = {
         .present = true,
         .seq = header.seq,
         .frames = header.frames,
         .t = header.t,
         .bytes = payload.size(),
+        .arrival = arrival,
     };
     std::memcpy(payloadOf(header.seq), payload.data(), payload.size());
 }
 
 // Moves everything into the ring that is in order, and fills in what is not
 // worth waiting for any longer.
-void StreamAssembler::release() {
+void StreamAssembler::release(Clock::time_point now) {
     while (distance(newest_, expected_) >= 0) {
         if (has(expected_)) {
             deliver(slot(expected_));
-        } else if (outOfPatience()) {
+        } else if (outOfPatience(now)) {
             conceal();
         } else {
             return;
@@ -178,9 +180,20 @@ void StreamAssembler::release() {
     }
 }
 
-bool StreamAssembler::outOfPatience() const noexcept {
-    return newest_ - expected_ >= kReorderPatience
-        || ring_.availableRead() < config_.lowWaterFrames;
+// Whether to stop waiting for the packet at expected_.
+bool StreamAssembler::outOfPatience(Clock::time_point now) noexcept {
+    if (ring_.availableRead() < config_.lowWaterFrames) {
+        return true;
+    }
+    if (newest_ - expected_ < kReorderPackets) {
+        return false;
+    }
+    // Missed since the packet after it arrived; newest_ is held, so there is one.
+    std::uint32_t next = expected_ + 1;
+    while (!has(next)) {
+        ++next;
+    }
+    return now - slot(next).arrival >= kReorderTime;
 }
 
 void StreamAssembler::deliver(const Held& packet) {
