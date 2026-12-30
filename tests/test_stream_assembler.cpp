@@ -21,6 +21,7 @@ constexpr std::size_t kBytesPerFrame = kChannels * sizeof(std::int16_t);
 constexpr std::uint32_t kSession = 7;
 constexpr std::uint32_t kFirst = 1000;      // the first packet after the warm-up
 constexpr auto kPeriod = 5ms;
+constexpr streaming::StreamFormat kFormat{.sampleRate = 48000, .channels = kChannels};
 
 std::uint64_t stampOf(std::uint32_t seq) {
     return 1'000'000'000ull + static_cast<std::uint64_t>(seq) * 5'000'000ull;
@@ -32,13 +33,14 @@ std::int16_t valueOf(std::uint32_t seq) {
 }
 
 std::vector<std::uint8_t> datagram(std::uint32_t seq, std::uint32_t session = kSession,
-                                   std::uint32_t frames = kFrames) {
+                                   streaming::StreamFormat format = kFormat) {
     std::uint8_t header[streaming::kAudioPacketHeaderBytes];
-    streaming::encodeAudioPacketHeader({.session = session, .seq = seq, .frames = frames, .t = stampOf(seq)}, header);
-    const std::vector<std::int16_t> samples(frames * kChannels, valueOf(seq));
-    std::vector<std::uint8_t> out(sizeof header + frames * kBytesPerFrame);
+    streaming::encodeAudioPacketHeader(
+        {.format = format, .session = session, .seq = seq, .frames = kFrames, .t = stampOf(seq)}, header);
+    const std::vector<std::int16_t> samples(kFrames * format.channels, valueOf(seq));
+    std::vector<std::uint8_t> out(sizeof header + kFrames * format.bytesPerFrame());
     std::memcpy(out.data(), header, sizeof header);
-    std::memcpy(out.data() + sizeof header, samples.data(), frames * kBytesPerFrame);
+    std::memcpy(out.data() + sizeof header, samples.data(), kFrames * format.bytesPerFrame());
     return out;
 }
 
@@ -47,7 +49,7 @@ struct Rig {
     : ring{std::make_unique<StreamRing>()}
     , reports{std::make_unique<ReportQueue>()}
     , assembler{*ring, *reports, stats,
-                {.bytesPerFrame = kBytesPerFrame, .sampleRate = 48000, .lowWaterFrames = lowWaterFrames},
+                {.format = kFormat, .lowWaterFrames = lowWaterFrames},
                 Clock::time_point{}} {
         REQUIRE(ring->init(kBytesPerFrame));
         for (std::uint32_t i = 0; i < StreamAssembler::kWarmupPackets; ++i) {
@@ -288,4 +290,20 @@ TEST_CASE("the lead is the time left until presentation", "[assembler]") {
     const auto window = rig.assembler.takeSnapshot().window;
     REQUIRE(window.leads == 1);
     REQUIRE(window.minLead == Approx(0.080));
+}
+
+TEST_CASE("a new format is flagged, not played", "[assembler]") {
+    Rig rig;
+    rig.send({0});
+    REQUIRE_FALSE(rig.assembler.takeSnapshot().formatChanged);
+
+    // Another sender's format is none of our business.
+    constexpr streaming::StreamFormat kMono{.sampleRate = 44100, .channels = 1};
+    rig.sendRaw(datagram(0, kSession + 1, kMono));
+    REQUIRE_FALSE(rig.assembler.takeSnapshot().formatChanged);
+
+    // The same sender, restarted with another device.
+    rig.sendRaw(datagram(0, kSession + 1, kMono), 1s);
+    REQUIRE(rig.assembler.takeSnapshot().formatChanged);
+    REQUIRE(rig.played() == values({0}));
 }

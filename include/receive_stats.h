@@ -54,7 +54,7 @@ struct alignas(128) PlaybackStats {
     // The rate loop, after each callback.
     std::atomic<int> loopPhase{0};          // RateLoop::Phase
     std::atomic<double> correction{0.0};    // of the resampling ratio, relative to nominal
-    std::atomic<double> delayError{0.0};    // frames: how far the frame due lies ahead of the one played
+    std::atomic<double> delayError{0.0};    // seconds: how far the frame due lies ahead of the one played
 };
 static_assert(std::atomic<std::int64_t>::is_always_lock_free);
 static_assert(std::atomic<double>::is_always_lock_free);
@@ -102,6 +102,7 @@ struct ReceiverSnapshot {
     ReceiveWindow window;
     double senderRate = 0.0;            // frames per second of steady_clock time; 0 until locked on
     std::uint32_t framesPerPacket = 0;  // 0 until the first packet
+    bool formatChanged = false;         // the sender switched to a format this receiver is not set up for
 };
 
 #endif  // RECEIVE_STATS_H

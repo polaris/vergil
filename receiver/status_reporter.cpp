@@ -29,6 +29,10 @@ StatusReporter::StatusReporter(asio::io_context& control, asio::io_context& rece
 , interactive_{term::isTerminal(stderr)} {
 }
 
+void StatusReporter::onSnapshot(SnapshotObserver observer) {
+    observer_ = std::move(observer);
+}
+
 void StatusReporter::start() {
     next_ = Clock::now() + kInterval;
     schedule();
@@ -70,6 +74,9 @@ void StatusReporter::requestSnapshot() {
 void StatusReporter::report(const ReceiverSnapshot& snapshot) {
     reportEvents(snapshot);
     showStatus(statusLine(snapshot));
+    if (observer_) {
+        observer_(snapshot);
+    }
 }
 
 void StatusReporter::reportEvents(const ReceiverSnapshot& snapshot) {
@@ -218,7 +225,7 @@ void StatusReporter::appendLoop(std::ostringstream& line) const {
     }
     appendPpm(line, 1.0 + playback_.correction.load(std::memory_order_relaxed));
     line << " err " << std::showpos << std::setprecision(1)
-         << playback_.delayError.load(std::memory_order_relaxed) / nominalRate_ * 1e6 << std::noshowpos << " us";
+         << playback_.delayError.load(std::memory_order_relaxed) * 1e6 << std::noshowpos << " us";
     if (phase == RateLoop::Phase::Settling) {
         line << " settling";
     }
