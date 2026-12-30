@@ -117,6 +117,11 @@ void printSendStats(const SendStats& stats, const CaptureStats& capture) {
     }
 
     s.timeFilter.update(t);
+    if (s.timeFilter.lost()) {
+        // The input lost audio, so what follows belongs to another timeline.
+        ++s.session;
+        s.timeFilter.reset(t);
+    }
     return s.timeFilter.time();
 }
 
