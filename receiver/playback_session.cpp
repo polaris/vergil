@@ -17,7 +17,7 @@ constexpr auto kReceiveComputation = std::chrono::microseconds(500);
 
 }  // namespace
 
-PlaybackSession::PlaybackSession(ControlLoop& loop, AudioContext& audio, const ma_device_id& device,
+PlaybackSession::PlaybackSession(ControlLoop& loop, AudioContext& audio, const ma_device_id& device, Gain& gain,
                                  const Config& config)
 : loop_{loop}
 , config_{config}
@@ -42,7 +42,7 @@ PlaybackSession::PlaybackSession(ControlLoop& loop, AudioContext& audio, const m
     if (!ring_.init(format.bytesPerFrame())) {
         throw StartupError{exit_code::kAudio, "Unsupported frame size: " + std::to_string(format.bytesPerFrame()) + " bytes"};
     }
-    playback_.emplace(ring_, reports_, playbackStats_, *clock_, config_.log != nullptr ? &logQueue_ : nullptr);
+    playback_.emplace(ring_, reports_, playbackStats_, *clock_, gain, config_.log != nullptr ? &logQueue_ : nullptr);
 
     // The stream's channel count: miniaudio maps it to the device's.
     // The device's own rate: the rate loop's resampler converts, not miniaudio's.

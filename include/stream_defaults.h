@@ -8,8 +8,8 @@ namespace streaming {
 
 constexpr std::string_view kDefaultAudioGroup = "239.255.0.1";
 constexpr unsigned short kDefaultAudioPort = 12345;
-constexpr std::string_view kClockGroup = "239.255.0.2";    // not the audio group; the sender is the master
-constexpr unsigned short kClockPort = 12346;
+constexpr std::string_view kDefaultClockGroup = "239.255.0.2";     // not the audio group; the sender is the master
+constexpr unsigned short kDefaultClockPort = 12346;
 
 // Frames per audio callback, and so per packet on the sender, and the
 // device's buffer count.

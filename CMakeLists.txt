@@ -89,6 +89,8 @@ add_subdirectory(receiver)
 add_subdirectory(clocksync)
 add_subdirectory(clocksync-demo)
 add_subdirectory(streaming)
+add_subdirectory(control)
+add_subdirectory(ctl)
 
 enable_testing()
 add_subdirectory(tests)
