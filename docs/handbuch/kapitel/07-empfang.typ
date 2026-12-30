@@ -67,7 +67,7 @@ Damit das geht, merkt sich der Assembler die letzten 64 Pakete, auch die schon a
 
 Zu jedem Paket gehen zwei Dinge an den Audiothread: die Frames in den Ring und ein `NetReport` in eine zweite, kleine Schlange. Der Report sagt: Position `k` ist zum Zeitpunkt `t` fällig. Aus diesen Punkten baut der Audiothread seine Zeitachse (@kap-wiedergabe-zeitachse).
 
-Passt ein Paket nicht in den Ring, stimmen die folgenden Positionen nicht mehr. Dann trägt der nächste Report das Kennzeichen `restart`: Vergiss die alte Zeitachse.
+Passt ein Paket nicht in den Ring, stimmen die folgenden Positionen nicht mehr. Dann trägt der nächste Report das Kennzeichen `restart`: Vergiss die alte Zeitachse, und wirf weg, was vor Position `k` noch im Ring liegt. Für diese Frames gibt es keinen Zeitpunkt mehr. Dasselbe geschieht, wenn der Sender eine neue Session beginnt.
 
 == Ein Fehler, der lange unbemerkt blieb
 

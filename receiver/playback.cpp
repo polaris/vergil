@@ -46,7 +46,10 @@ void Playback::play(std::int16_t* output, ma_uint32 frameCount, Clock::time_poin
 
     for (NetReport report; reports_.pop(report); ) {
         if (report.restart) {
-            loop_.restart();        // a new stream, a new timeline: re-align
+            // A new timeline: re-align. What is left of the old one has no
+            // time on it, and would be heard too early or too late.
+            startOver();
+            skipTo(report.k);
         }
         timeline_.add(report);
     }
@@ -148,6 +151,14 @@ std::optional<double> Playback::timingError(double tD, const std::optional<Clock
 void Playback::startOver() {
     loop_.restart();
     resampler_.reset();
+}
+
+// Discards what the ring holds before position `k`.
+void Playback::skipTo(std::uint64_t k) {
+    if (const std::uint64_t next = ring_.readPosition(); next < k) {
+        (void)ring_.discard(k - next);
+        stats_.trimmedFrames.fetch_add(k - next, std::memory_order_relaxed);
+    }
 }
 
 // Lowest headroom (ring fill beyond what a read takes) over one second, for
