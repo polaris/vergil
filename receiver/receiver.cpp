@@ -108,6 +108,7 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
         ->excludes(sender);
     app.add_option("--clockPort", opts.clockPort, "Multicast port of the clock sync")->excludes(sender);
     app.set_config("--config", "", "Read options from this file: one per line, as name = value");
+    app.allow_config_extras(CLI::config_extras_mode::error);     // a misspelt setting must not pass unnoticed
 
     // What CLI11_PARSE expands to.
     try {

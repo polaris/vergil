@@ -1,0 +1,32 @@
+[Unit]
+Description=Vergil sender: streams an audio input to all receivers
+Documentation=https://github.com/polaris/vergil
+Wants=network-online.target
+After=network-online.target sound.target
+
+[Service]
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/vergil-sender --config @VERGIL_CONFIG_DIR@/sender.toml
+# Also when the network or the audio device is not there yet.
+Restart=always
+RestartSec=3
+
+# A user of its own, for the time it runs, with access to the sound devices.
+DynamicUser=yes
+SupplementaryGroups=audio
+
+# Real-time priority for the audio and network threads.
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+
+# It needs nothing but the network and the sound devices.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target
