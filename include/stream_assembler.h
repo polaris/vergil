@@ -23,8 +23,9 @@
 // Packets arrive about L before they are heard, so there is time to wait for
 // one that is missing: packets behind it are held back until it turns up, or
 // until parity packets allow to rebuild it (see fec.h). Only when patience
-// runs out, or the ring is about to run dry, does silence take its place. Every later frame then still sits at the position it would have
-// had, so the presentation timeline runs on undisturbed.
+// runs out, or the ring is about to run dry, does silence take its place.
+// Every later frame then still sits at the position it would have had, so the
+// presentation timeline runs on undisturbed.
 //
 // No sockets and no clock of its own: the caller passes the arrival time, so
 // tests can drive it. Not thread-safe; everything runs on the receive thread.
