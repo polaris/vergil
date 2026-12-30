@@ -14,6 +14,7 @@ add_executable(vergil_tests
     test_test_signal.cpp
     test_stream_assembler.cpp
     test_device_select.cpp
+    test_fec.cpp
 )
 
 target_compile_features(vergil_tests PRIVATE cxx_std_20)

@@ -9,6 +9,7 @@
 #include <optional>
 #include <random>
 #include <semaphore>
+#include <span>
 #include <string>
 #include <thread>
 
@@ -26,6 +27,7 @@
 #include "audio_recorder.h"
 #include "clock_sync.h"
 #include "exit_codes.h"
+#include "fec.h"
 #include "netint.h"
 #include "packet_ring.h"
 #include "send_stats.h"
@@ -57,6 +59,9 @@ constexpr auto kSendComputation = std::chrono::microseconds(500);
 // waiting in their ring.
 constexpr double kDefaultLatencyMs = 100.0;
 
+// A quarter more traffic, and bursts of two lost packets are repaired.
+constexpr streaming::FecConfig kDefaultFec{.group = 4, .stride = 2};
+
 // Audio thread -> send thread: one encoded packet per capture callback.
 using PacketsReady = std::counting_semaphore<>;
 
@@ -80,7 +85,9 @@ struct CaptureState {
 };
 
 void printSendStats(const SendStats& stats, const CaptureStats& capture) {
-    std::cerr << "dropped packets " << capture.droppedPackets.load()
+    std::cerr << "packets " << stats.packets
+              << ", parity packets " << stats.parityPackets
+              << ", dropped packets " << capture.droppedPackets.load()
               << ", oversize packets " << capture.oversizePackets.load()
               << ", send errors " << stats.sendErrors
               << ", ring high water " << stats.ringHighWater
@@ -163,11 +170,13 @@ void onCapture(void* user, const void* input, ma_uint32 frameCount) {
 // send per packet, woken once per packet.
 class PacketSender {
 public:
-    PacketSender(udp::socket& tx, PacketRing& ring, PacketsReady& ready, SendStats& stats)
+    PacketSender(udp::socket& tx, PacketRing& ring, PacketsReady& ready, const streaming::FecConfig& fec,
+                 SendStats& stats)
     : tx_{tx}
     , ring_{ring}
     , ready_{ready}
-    , stats_{stats} {
+    , stats_{stats}
+    , fec_{fec} {
     }
 
     PacketSender(const PacketSender&) = delete;
@@ -179,7 +188,13 @@ public:
             ready_.acquire();
             stats_.ringHighWater = std::max(stats_.ringHighWater, ring_.size());
             while (const Slot* slot = ring_.front()) {
-                send(*slot);
+                const auto datagram = std::span{slot->data}.first(slot->length);
+                send(datagram);
+                ++stats_.packets;
+                if (const auto parity = fec_.add(datagram); !parity.empty()) {
+                    send(parity);
+                    ++stats_.parityPackets;
+                }
                 ring_.pop();
             }
         }
@@ -192,9 +207,9 @@ public:
     }
 
 private:
-    void send(const Slot& slot) {
+    void send(std::span<const std::uint8_t> datagram) {
         asio::error_code ec;
-        tx_.send(asio::buffer(slot.data.data(), slot.length), 0, ec);
+        tx_.send(asio::buffer(datagram.data(), datagram.size()), 0, ec);
         if (ec) {
             ++stats_.sendErrors;
             stats_.lastSendError = ec;
@@ -205,6 +220,7 @@ private:
     PacketRing& ring_;
     PacketsReady& ready_;
     SendStats& stats_;
+    streaming::FecEncoder fec_;
 
     std::atomic<bool> running_{true};
 };
@@ -216,6 +232,7 @@ struct Options {
     std::string deviceName;
     SilentAudio silentAudio;
     double latencyMs = kDefaultLatencyMs;
+    streaming::FecConfig fec = kDefaultFec;
     bool testSignal = false;
     bool kernelTimestamps = false;
     std::string networkInterface;
@@ -244,6 +261,14 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
     app.add_option("-L,--latency", opts.latencyMs,
                    "Milliseconds from capture to the receivers' speakers, the same for every receiver")
         ->check(CLI::PositiveNumber);
+    app.add_option("--fec", opts.fec.group,
+                   "Packets per parity packet: fewer repair more losses, but cost more traffic; 0 sends none")
+        ->check(CLI::Range(0, 24) & CLI::Validator([](const std::string& value) {
+            return value == "1" ? std::string{"1 would send everything twice; use 2 or more"} : std::string{};
+        }, "not 1"));
+    app.add_option("--fecStride", opts.fec.stride,
+                   "How many consecutive losses parity can repair; more takes longer to repair")
+        ->check(CLI::Range(1, 24));
     app.add_flag("--testSignal", opts.testSignal,
                  "Send a 10 ms noise burst at the start of every second instead of the input, for measuring receivers");
     app.add_flag("--kernelTimestamps", opts.kernelTimestamps,
@@ -258,6 +283,10 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
         app.parse(argc, argv);
     } catch (const CLI::ParseError& e) {
         return app.exit(e);
+    }
+    if (opts.fec.enabled() && !streaming::validFec(opts.fec.group, opts.fec.stride)) {
+        std::cerr << "--fec times --fecStride must not exceed " << streaming::kMaxFecSpan << "\n";
+        return static_cast<int>(CLI::ExitCodes::ValidationError);
     }
     return std::nullopt;
 }
@@ -372,6 +401,12 @@ int main(int argc, char** argv) {
     }
     std::cout << "capture: " << recorder.channels() << " ch s16 @ " << recorder.sampleRate() << " Hz, "
               << "latency " << opts.latencyMs << " ms\n";
+    // Repairs only help while the packet is still ahead of its time.
+    const double repairMs = 1000.0 * opts.fec.span() * kPeriodSizeInFrames / recorder.sampleRate();
+    if (opts.fec.enabled() && repairMs > opts.latencyMs / 2.0) {
+        std::cerr << "Repairing a lost packet takes " << repairMs << " ms, more than half of the latency: "
+                     "raise --latency, or lower --fec or --fecStride\n";
+    }
 
     // Everything the audio callback touches has to be in place before start().
     if (recorder.channels() > streaming::kMaxChannels) {
@@ -388,7 +423,7 @@ int main(int argc, char** argv) {
         std::cout << "sending the test signal instead of the input\n";
     }
 
-    PacketSender sender(tx, packetRing, ready, stats);
+    PacketSender sender(tx, packetRing, ready, opts.fec, stats);
 
     const auto packetPeriod = std::chrono::nanoseconds(
         std::chrono::seconds(kPeriodSizeInFrames)) / recorder.sampleRate();

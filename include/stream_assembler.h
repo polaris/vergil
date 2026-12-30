@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "audio_packet.h"
+#include "fec.h"
 #include "receive_stats.h"
 #include "servo.h"
 #include "stream_ring.h"
@@ -20,9 +21,9 @@
 // packet's first frame is due.
 //
 // Packets arrive about L before they are heard, so there is time to wait for
-// one that is missing: packets behind it are held back until it turns up. Only
-// when patience runs out, or the ring is about to run dry, does silence take
-// its place. Every later frame then still sits at the position it would have
+// one that is missing: packets behind it are held back until it turns up, or
+// until parity packets allow to rebuild it (see fec.h). Only when patience
+// runs out, or the ring is about to run dry, does silence take its place. Every later frame then still sits at the position it would have
 // had, so the presentation timeline runs on undisturbed.
 //
 // No sockets and no clock of its own: the caller passes the arrival time, so
@@ -43,6 +44,7 @@ public:
     // A missing packet counts as lost once this many have overtaken it and
     // this much time has passed. Both, because packets may arrive in bursts:
     // then ten can overtake one within a millisecond.
+    // With parity packets in the stream it is as many as a repair may take.
     static constexpr std::uint32_t kReorderPackets = 4;
     static constexpr auto kReorderTime = std::chrono::milliseconds(20);
     // The first packets come in a burst, out of the socket's buffer.
@@ -82,6 +84,18 @@ private:
     void hold(const streaming::AudioPacketHeader& header, std::span<const std::uint8_t> payload,
               Clock::time_point arrival);
 
+    // A parity packet whose group still misses something.
+    struct Parity {
+        bool pending = false;
+        streaming::AudioPacketHeader header;
+        std::vector<std::uint8_t> payload;
+    };
+    static constexpr std::size_t kParities = 8;
+
+    void onParity(const streaming::AudioPacketHeader& header, std::span<const std::uint8_t> payload);
+    void repair(Clock::time_point now);
+    void repair(Parity& parity, Clock::time_point now);
+
     void release(Clock::time_point now);
     [[nodiscard]] bool outOfPatience(Clock::time_point now) noexcept;
     void deliver(const Held& packet);
@@ -98,6 +112,10 @@ private:
 
     std::array<Held, kWindow> held_{};
     std::vector<std::uint8_t> payloads_;    // kWindow slots of kMaxAudioPayload
+
+    std::array<Parity, kParities> parities_;
+    std::size_t nextParity_ = 0;
+    std::uint32_t patience_ = kReorderPackets;
 
     TimeFilter filter_;
     ReceiveWindow window_;

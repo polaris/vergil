@@ -1,5 +1,6 @@
 #include "stream_assembler.h"
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -7,6 +8,7 @@
 #include "stream_defaults.h"
 
 using streaming::AudioPacketHeader;
+using streaming::PacketType;
 using streaming::kAudioPacketHeaderBytes;
 using streaming::kMaxAudioPayload;
 
@@ -27,6 +29,10 @@ StreamAssembler::StreamAssembler(StreamRing& ring, ReportQueue& reports, Receive
 , config_{config}
 , origin_{origin}
 , payloads_(kWindow * kMaxAudioPayload) {
+    static_assert(streaming::kMaxFecSpan + 2 < kWindow, "a group has to be remembered until its parity arrives");
+    for (Parity& parity : parities_) {
+        parity.payload.reserve(kMaxAudioPayload);
+    }
 }
 
 void StreamAssembler::onDatagram(std::span<const std::uint8_t> datagram, Clock::time_point arrival,
@@ -54,8 +60,10 @@ void StreamAssembler::onDatagram(std::span<const std::uint8_t> datagram, Clock::
     }
 
     if (warmupPackets_ > 0) {
-        --warmupPackets_;
-        startAt(header->seq + 1);
+        if (header->type == PacketType::Audio) {
+            --warmupPackets_;
+            startAt(header->seq + 1);
+        }
         return;
     }
 
@@ -65,6 +73,13 @@ void StreamAssembler::onDatagram(std::span<const std::uint8_t> datagram, Clock::
         stats_.lastMismatchBytes = payload.size();
         stats_.lastMismatchFrames = header->frames;
         return;     // the packet is missing now, and is treated like one that got lost
+    }
+
+    if (header->type == PacketType::Parity) {
+        onParity(*header, payload);
+        repair(arrival);
+        release(arrival);
+        return;
     }
 
     const std::int32_t ahead = distance(header->seq, expected_);
@@ -92,6 +107,7 @@ void StreamAssembler::onDatagram(std::span<const std::uint8_t> datagram, Clock::
         ++stats_.reordered;
     }
     hold(*header, payload, arrival);
+    repair(arrival);
     release(arrival);
 
     window_.addFill(ring_.availableRead());
@@ -132,6 +148,10 @@ void StreamAssembler::startAt(std::uint32_t seq) {
     for (Held& packet : held_) {
         packet.present = false;
     }
+    for (Parity& parity : parities_) {
+        parity.pending = false;
+    }
+    patience_ = kReorderPackets;
     expected_ = seq;
     newest_ = seq - 1;
     concealing_ = false;
@@ -165,6 +185,76 @@ void StreamAssembler::hold(const AudioPacketHeader& header, std::span<const std:
     std::memcpy(payloadOf(header.seq), payload.data(), payload.size());
 }
 
+void StreamAssembler::onParity(const AudioPacketHeader& header, std::span<const std::uint8_t> payload) {
+    if (!streaming::validFec(header.group, header.stride)) {
+        ++stats_.badHeaders;
+        return;
+    }
+    // The parity packet follows the packet `span` after its group's first one.
+    // One more packet may overtake it before the first one counts as lost.
+    const std::uint32_t span = std::uint32_t{header.group} * header.stride;
+    patience_ = std::max(kReorderPackets, span + 2);
+
+    Parity& parity = parities_[nextParity_++ % kParities];
+    parity.pending = true;
+    parity.header = header;
+    parity.payload.assign(payload.begin(), payload.end());
+}
+
+void StreamAssembler::repair(Clock::time_point now) {
+    for (Parity& parity : parities_) {
+        if (parity.pending) {
+            repair(parity, now);
+        }
+    }
+}
+
+// Rebuilds the one packet missing from the parity's group, if it is just one
+// and still of use. With more missing, the parity stays for when some of them
+// arrive late.
+void StreamAssembler::repair(Parity& parity, Clock::time_point now) {
+    const AudioPacketHeader& header = parity.header;
+    const auto member = [&header](std::uint32_t i) { return header.seq + i * header.stride; };
+
+    std::uint32_t missing = 0;
+    std::uint32_t lost = 0;
+    for (std::uint32_t i = 0; i < header.group; ++i) {
+        if (!has(member(i))) {
+            ++missing;
+            lost = member(i);
+        } else if (slot(member(i)).bytes != parity.payload.size()) {
+            parity.pending = false;     // not made from these packets
+            return;
+        }
+    }
+    const std::int32_t ahead = distance(lost, expected_);
+    if (missing == 0 || distance(member(header.group - 1u), expected_) < 0
+        || (missing == 1 && (ahead < 0 || static_cast<std::uint32_t>(ahead) >= kWindow))) {
+        parity.pending = false;         // nothing left to repair, or too late for it
+        return;
+    }
+    if (missing > 1) {
+        return;
+    }
+
+    std::uint64_t t = header.t;
+    for (std::uint32_t i = 0; i < header.group; ++i) {
+        if (const std::uint32_t seq = member(i); seq != lost) {
+            t ^= slot(seq).t;
+            streaming::xorInto(parity.payload, {payloadOf(seq), slot(seq).bytes});
+        }
+    }
+    AudioPacketHeader rebuilt = header;
+    rebuilt.seq = lost;
+    rebuilt.t = t;
+    hold(rebuilt, parity.payload, now);
+    if (distance(lost, newest_) > 0) {
+        newest_ = lost;
+    }
+    parity.pending = false;
+    ++stats_.recoveredPackets;
+}
+
 // Moves everything into the ring that is in order, and fills in what is not
 // worth waiting for any longer.
 void StreamAssembler::release(Clock::time_point now) {
@@ -185,7 +275,7 @@ bool StreamAssembler::outOfPatience(Clock::time_point now) noexcept {
     if (ring_.availableRead() < config_.lowWaterFrames) {
         return true;
     }
-    if (newest_ - expected_ < kReorderPackets) {
+    if (newest_ - expected_ < patience_) {
         return false;
     }
     // Missed since the packet after it arrived; newest_ is held, so there is one.

@@ -9,6 +9,8 @@
 
 // Written on the send thread only, read once it is joined.
 struct SendStats {
+    std::uint64_t packets = 0;          // audio packets sent
+    std::uint64_t parityPackets = 0;    // and parity packets on top
     std::uint64_t sendErrors = 0;
     std::size_t ringHighWater = 0;      // most packets waiting at one wake-up
 
