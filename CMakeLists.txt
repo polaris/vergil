@@ -91,6 +91,7 @@ add_subdirectory(clocksync-demo)
 add_subdirectory(streaming)
 add_subdirectory(control)
 add_subdirectory(ctl)
+add_subdirectory(calibrate)
 
 enable_testing()
 add_subdirectory(tests)
@@ -98,7 +99,7 @@ add_subdirectory(tests)
 # cmake --install puts the programs into bin, and on Linux the systemd services
 # and their settings where systemd and the administrator look for them.
 include(GNUInstallDirs)
-install(TARGETS sender receiver vergil-ctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS sender receiver vergil-ctl vergil-calibrate RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(VERGIL_CONFIG_DIR "/etc/vergil" CACHE PATH "Where the services read their settings")
