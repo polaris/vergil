@@ -42,7 +42,7 @@ PlaybackSession::PlaybackSession(ControlLoop& loop, AudioContext& audio, const m
     if (!ring_.init(format.bytesPerFrame())) {
         throw StartupError{exit_code::kAudio, "Unsupported frame size: " + std::to_string(format.bytesPerFrame()) + " bytes"};
     }
-    playback_.emplace(ring_, reports_, playbackStats_, *clock_, gain, config_.log != nullptr ? &logQueue_ : nullptr);
+    playback_.emplace(ring_, reports_, playbackStats_, gain, config_.log != nullptr ? &logQueue_ : nullptr);
 
     // The stream's channel count: miniaudio maps it to the device's.
     // The device's own rate: the rate loop's resampler converts, not miniaudio's.
@@ -53,7 +53,7 @@ PlaybackSession::PlaybackSession(ControlLoop& loop, AudioContext& audio, const m
         .periodSizeInFrames = config_.periodSizeInFrames,
         .periods = streaming::kNumPeriods,
     };
-    if (!player_.open(audio, device, playerConfig, &Playback::callback, &*playback_)) {
+    if (!player_.open(audio, device, playerConfig, &onAudio, this)) {
         throw StartupError{exit_code::kAudio, "Failed to open the output device"};
     }
 
@@ -118,6 +118,12 @@ PlaybackSession::End PlaybackSession::run() {
 
     printStats();
     return end_;
+}
+
+void PlaybackSession::onAudio(void* user, void* output, ma_uint32 frameCount) {
+    const auto now = Playback::Clock::now();    // first, before anything takes time
+    auto& self = *static_cast<PlaybackSession*>(user);
+    self.playback_->play(static_cast<std::int16_t*>(output), frameCount, now, self.clock_->mapping());
 }
 
 void PlaybackSession::startReceiveThread() {

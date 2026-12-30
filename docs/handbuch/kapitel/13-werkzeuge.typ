@@ -26,7 +26,7 @@ Ist nichts angegeben, entsteht ein Release-Build mit Link-Time-Optimierung. Das 
 
 == Unit-Tests <kap-werkzeuge-tests>
 
-158 Tests prüfen die Bausteine ohne Netz und ohne Soundkarte. Möglich ist das, weil diese Klassen Zeit und Daten als Argumente bekommen. Ein vertauschtes Paket nachzustellen kostet zwei Zeilen, der Rest prüft das Ergebnis:
+161 Tests prüfen die Bausteine ohne Netz und ohne Soundkarte. Möglich ist das, weil diese Klassen Zeit und Daten als Argumente bekommen. Ein vertauschtes Paket nachzustellen kostet zwei Zeilen, der Rest prüft das Ergebnis:
 
 #auszug("tests/test_stream_assembler.cpp", "TEST_CASE(\"swapped packets are put back in order\"", davor: 1)
 

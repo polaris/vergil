@@ -19,13 +19,12 @@
 #include "stream_ring.h"
 #include "time_filter.h"
 
-namespace clocksync { class ClockSync; }
-
 // The audio thread's side of the receiver. Every callback measures how far
 // off its sound will be heard, steers the resampling ratio from that (see
 // rate_loop.h), and reads exactly what the resampler needs from the ring.
 //
-// Nothing here locks or allocates once configure() has run.
+// Nothing here locks or allocates once configure() has run. Like the
+// StreamAssembler it has no clock of its own, so tests can drive it.
 class Playback {
 public:
     using Clock = std::chrono::steady_clock;
@@ -39,8 +38,7 @@ public:
     };
 
     // `log` may be null: then nothing is logged.
-    Playback(StreamRing& ring, ReportQueue& reports, PlaybackStats& stats,
-             const clocksync::ClockSync& clock, Gain& gain, PlayoutQueue* log);
+    Playback(StreamRing& ring, ReportQueue& reports, PlaybackStats& stats, Gain& gain, PlayoutQueue* log);
 
     Playback(const Playback&) = delete;
     Playback& operator=(const Playback&) = delete;
@@ -48,14 +46,14 @@ public:
     // Allocates: before the device starts.
     void configure(const Config& config);
 
-    // AudioPlayer::DataCallback; `user` is the Playback.
-    static void callback(void* user, void* output, ma_uint32 frameCount);
+    // One callback of the device, which began at `now`. `mapping` is the clock
+    // sync's current one, if any.
+    void play(std::int16_t* output, ma_uint32 frameCount, Clock::time_point now,
+              const std::optional<ClockMapping>& mapping);
 
 private:
-    void play(std::int16_t* output, ma_uint32 frameCount);
-
-    [[nodiscard]] double trackDeviceClock(ma_uint32 frameCount);
-    [[nodiscard]] std::optional<double> timingError(double tD);
+    [[nodiscard]] double trackDeviceClock(ma_uint32 frameCount, Clock::time_point now);
+    [[nodiscard]] std::optional<double> timingError(double tD, const std::optional<ClockMapping>& mapping);
     void startOver();
     void trackHeadroom(std::int64_t headroom, ma_uint32 frameCount);
     void publishLoop();
@@ -65,7 +63,6 @@ private:
     StreamRing& ring_;
     ReportQueue& reports_;
     PlaybackStats& stats_;
-    const clocksync::ClockSync& clock_;
     Gain& gain_;
     PlayoutQueue* const log_;
 

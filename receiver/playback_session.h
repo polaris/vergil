@@ -73,6 +73,9 @@ public:
     [[nodiscard]] End run();
 
 private:
+    // AudioPlayer::DataCallback; `user` is the PlaybackSession.
+    static void onAudio(void* user, void* output, ma_uint32 frameCount);
+
     void startReceiveThread();
     void watch(const ReceiverSnapshot& snapshot);
     void printStats() const;

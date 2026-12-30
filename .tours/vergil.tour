@@ -164,14 +164,14 @@
     },
     {
       "file": "receiver/playback.cpp",
-      "line": 50,
+      "line": 43,
       "pattern": "void Playback::play\\(",
       "title": "15 · Der Callback der Wiedergabe",
       "description": "*Antwort zu 14:* Es rechnet aus den beiden letzten Berichten weiter. Fällig ist dann ein Frame, den es im Ring noch gar nicht gibt. Der Ring läuft leer, `play` beginnt von vorn, und der Regelkreis wartet still, bis wieder Pakete da sind.\n\n---\n\n**Worauf achten**\n- Der Ablauf ist immer gleich: Fehler messen (`timingError`), Regelkreis fragen (`loop_.update`), umrechnen (`resampler_.process`), Lautstärke (`gain_.apply`).\n- Ohne Uhr kein Ton. Solange keine Abbildung da ist, hält der Empfänger nur die neuesten Frames bereit und spielt Stille.\n- Der Resampler liest direkt aus dem Ring. Erst `commitRead` gibt den Platz für den Empfangsthread frei.\n\n**Frage:** Warum zählt `timingError` (nächster Schritt) am Ende noch `resampler_.inputDistance()` dazu?\n\n*Handbuch: Kapitel 8, Abschnitt „Wenn etwas schiefgeht“.*"
     },
     {
       "file": "receiver/playback.cpp",
-      "line": 131,
+      "line": 125,
       "pattern": "std::optional<double> Playback::timingError\\(",
       "title": "15b · Die Frage bei jedem Callback",
       "description": "Drei Zeilen tragen alles: Wann ist dieser Callback zu **hören** (`heardLocal_`)? Welche Masterzeit ist das (`heardMaster_`)? Welcher Frame wäre dann dran (`framesAhead`)?\n\nDie Ausgabelatenz gehört dazu. Vom Callback bis zum Schall vergeht bei jedem Gerät eine andere Zeit, und nur wer sie kennt, trifft den Zeitpunkt. Station 20 misst sie.\n\n*Handbuch: Kapitel 8, Abschnitt „Die Frage bei jedem Callback“.*"
