@@ -1,0 +1,310 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "Vergil: Geführte Tour durch Code und Konfiguration",
+  "description": "Ein Block Ton vom Mikrofon bis zum Lautsprecher, dann Steuerung, Konfiguration und Tests, in 28 Stationen. Begleitet docs/tour/tour.typ und das Systemhandbuch.",
+  "isPrimary": true,
+  "steps": [
+    {
+      "title": "Willkommen",
+      "description": "# Vergil: Geführte Tour durch Code und Konfiguration\n\nDiese Tour folgt einem Block von 240 Frames vom Mikrofon des Senders bis zum Lautsprecher eines Empfängers. Danach kommen Steuerung, Einmessen, Konfiguration und Tests. Sie hat **28 Stationen** in sechs Etappen:\n\n1. **Vom Mikrofon ins Netz** (Station 1–5): Paketkopf, Callback, Zeitfilter, Sendethread, Parität\n2. **Aus dem Netz in den Ring** (6–10): Phasen, Prüfen, Warten, Reparieren, Ablegen\n3. **Zur richtigen Zeit** (11–17): Uhrenabgleich, Zeitachse, Regelkreis, Resampler\n4. **Finden, bedienen, einmessen** (18–21): Suche, Lautstärke, Kalibrierung\n5. **Konfiguration und Betrieb** (22–25): Einstellungen, Build, Installation, Dienst\n6. **Woher wissen wir, dass es stimmt?** (26–28): Unit-Test, Smoke-Test, CI\n\nJede Station sagt, **worauf du achten** sollst, und endet mit einer **Frage**. Die Antwort steht am Anfang der nächsten Station.\n\nWenn du Vergil nur betreiben willst, nimm die Stationen 1, 6 und 18 bis 25. Für Klang und Genauigkeit sind vor allem 11 bis 17 wichtig.\n\nDieselbe Tour gibt es als PDF mit Code-Auszügen und Routenbild (`docs/tour/tour.typ`). Ausführlich, mit Begründungen und Diagrammen, steht alles im Systemhandbuch (`docs/handbuch/handbuch.typ`). Beide baust du so:\n\n>> typst compile --root . docs/tour/tour.typ && typst compile --root . docs/handbuch/handbuch.typ\n\nUnter **Ausprobieren** steht meist eine Änderung, die einen bestimmten Test scheitern lässt. So siehst du, wozu eine Zeile da ist. Nimm die Änderung danach wieder zurück. Dafür muss das Projekt einmal eingerichtet sein, siehe `README.md`."
+    },
+    {
+      "file": "include/audio_packet.h",
+      "line": 10,
+      "pattern": "\\/\\/\\/ Wire layout, big endian:",
+      "title": "1 · Der Vertrag: der Kopf eines Pakets",
+      "description": "**Etappe I: Vom Mikrofon ins Netz.** Jeder Block Ton bekommt einen genauen Zeitpunkt, und er muss den Rechner verlassen, ohne dass der Audiotreiber je warten muss.\n\nDer Ton kommt ohne Verbindung und ohne Rückfrage an. Alles, was ein Empfänger über einen Block wissen muss, steht in diesen 36 Bytes davor.\n\n**Worauf achten**\n- `t` sagt nicht, wann der Ton aufgenommen wurde, sondern **wann er zu hören sein soll**. Der Zeitpunkt gilt für alle Empfänger. Sie müssen nichts voneinander wissen und spielen trotzdem gleichzeitig.\n- Das Tonformat steht in **jedem** Paket. Ein Empfänger kann mitten im Strom einsteigen. Das kostet 6 Bytes je Paket.\n- `session` ist für jeden Strom neu. Daran erkennt ein Empfänger, dass eine neue Zeitachse beginnt.\n- Der Kopf ist big endian, wie im Netz üblich. Die Abtastwerte dahinter sind little endian, weil fast alle Rechner so arbeiten.\n\n**Frage:** Version 1 des Protokolls trug in `t` den Zeitpunkt der Aufnahme. Warum spielen mehrere Räume damit nicht im Takt, selbst wenn alle Uhren gleich gehen?\n\n*Handbuch: Kapitel 4 „Die Protokolle“, Abschnitt „Audiopakete“.*"
+    },
+    {
+      "file": "sender/sender.cpp",
+      "line": 130,
+      "pattern": "void onCapture\\(void\\* user",
+      "title": "2 · Der Callback: stempeln und ablegen",
+      "description": "*Antwort zu 1:* Das Paket sagt dann niemandem, wann der Ton zu hören sein soll. Jeder Empfänger verzögert ihn um so viel, wie sein eigener Puffer gerade verlangt. Jetzt steht die Latenz einmal beim Sender und gilt sofort für alle.\n\n---\n\nVergil bittet den Audiotreiber um 240 Frames je Aufruf. Bei 48 kHz läuft diese Funktion also alle 5 ms, und zwar auf einem Thread, der nicht warten darf.\n\n**Worauf achten**\n- **Erst die Zeit, dann alles andere.** `trackCaptureClock` steht vor den Fällen, in denen ein Paket verworfen wird. So läuft die Zeitachse weiter, auch wenn ein Block ausfällt.\n- Der Stempel ist der geglättete Aufnahmezeitpunkt plus die Latenz, in Nanosekunden der Masterzeit.\n- Kein Socket, keine Speicheranforderung, kein Lock. Das Paket entsteht direkt in einem Platz des Rings (`claim`, `commit`). Danach wird nur noch der Sendethread geweckt.\n- Ist der Ring voll, fällt das Paket aus, aber `sequence` zählt trotzdem weiter. Die Empfänger sehen also eine Lücke.\n\n**Frage:** Was wäre bei den Empfängern falsch, wenn `++s.sequence` im Fall des vollen Rings fehlte?\n\n*Handbuch: Kapitel 6 „Der Sender“, Abschnitte „Der Callback“ und „Die Latenz“.*"
+    },
+    {
+      "file": "include/time_filter.h",
+      "line": 51,
+      "pattern": "void update\\(double t\\) noexcept \\{",
+      "title": "3 · Das Zeitfilter: aus Zittern wird eine Linie",
+      "description": "*Antwort zu 2:* Zwei Pakete lägen im Ring direkt hintereinander, obwohl zwischen ihnen 5 ms fehlen, und alles danach stünde 5 ms zu früh. Mit der Lücke in der Nummer füllt der Empfänger die 5 ms mit Stille, und die Zeitachse stimmt weiter.\n\n---\n\n**Worauf achten**\n- Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.\n- Liegt ein Callback mehr als 20 ms daneben, war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.\n- Bleiben die Callbacks eine Viertelsekunde lang daneben, sind wirklich Frames verloren gegangen. Das meldet `lost()`.\n- Gemessen wird die **vergangene Zeit**, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal.\n\n**Ausprobieren:** Setze `kOutlierSeconds` auf `10.0`. Dieser Test scheitert dann, weil die verspäteten Callbacks die Linie verbiegen:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"callbacks held up by a busy host do not bend the line\"\n\n**Frage:** Warum darf `e2_`, die geschätzte Periodendauer, höchstens um 0,5 % vom Nennwert abweichen?\n\n*Handbuch: Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitt „Das Zeitfilter in der Praxis“.*"
+    },
+    {
+      "file": "sender/sender.cpp",
+      "line": 119,
+      "pattern": "s\\.timeFilter\\.update\\(t\\);",
+      "title": "3b · So benutzt der Sender das Filter",
+      "description": "Jeder Callback gibt dem Filter seine Uhrzeit und bekommt den geglätteten Zeitpunkt zurück.\n\nMeldet das Filter verlorene Frames, beginnt der Sender eine neue Session. Die Empfänger sehen das am Kopf des nächsten Pakets und richten sich neu aus."
+    },
+    {
+      "file": "sender/sender.cpp",
+      "line": 191,
+      "pattern": "\\/\\/ The send thread's body; returns once stop\\(\\) is called\\.",
+      "title": "4 · Der Sendethread",
+      "description": "*Antwort zu 3:* Keine Soundkarte liegt so weit daneben, ein größerer Wert wäre also ein Irrtum. Außerdem könnten die Empfänger gar nicht folgen: Ihr Regelkreis korrigiert ebenfalls höchstens 0,5 %.\n\n---\n\n**Worauf achten**\n- Der Thread schläft, bis der Callback ihn weckt, und leert dann den Ring. Kommt er einmal zu spät an die Reihe, holt die innere Schleife alles nach.\n- `front()` gibt einen Zeiger in den Ring heraus, und `pop()` gibt den Platz erst nach dem Senden frei. Zwischen Callback und Socket wird das Paket nicht noch einmal kopiert.\n- Ein Fehler beim Senden wird gezählt und sonst ignoriert. Das nächste Paket kommt in 5 ms, und mit Verlusten können die Empfänger umgehen.\n\n**Frage:** Warum wird die Parität hier berechnet und nicht schon im Callback?\n\n*Handbuch: Kapitel 6, Abschnitt „Der Sendethread“.*"
+    },
+    {
+      "file": "sender/sender.cpp",
+      "line": 514,
+      "pattern": "\\/\\/ Producer first, then the consumer it feeds\\.",
+      "title": "4b · Das geordnete Ende",
+      "description": "Zuerst hält an, wer Daten erzeugt, danach, wer sie verbraucht. Andersherum schriebe der Callback in einen Ring, den niemand mehr leert.\n\n*Handbuch: Kapitel 6, Abschnitt „Anfang und Ende“.*"
+    },
+    {
+      "file": "include/fec.h",
+      "line": 18,
+      "pattern": "\\/\\/ Losses, over Wi-Fi above all, come in bursts\\.",
+      "title": "5 · Parität: Verluste ersetzen, ohne zu fragen",
+      "description": "*Antwort zu 4:* Der Callback hat eine harte Frist, der Sendethread nur eine weiche. Deshalb tut der Callback so wenig wie möglich. Das Paket selbst verzögert die Parität nicht, denn sie wird erst nach dem Senden berechnet.\n\n---\n\n**Worauf achten**\n- Parität ist das bitweise XOR von vier Paketen. Fehlt eines davon, ergibt es sich aus den drei anderen und der Parität.\n- Die vier sind keine Nachbarn. Zwei Gruppen laufen verschränkt, jede nimmt jedes zweite Paket. Gehen zwei Pakete hintereinander verloren, fehlt jeder Gruppe nur eines, und beide lassen sich ersetzen.\n- Die Parität einer Gruppe geht erst hinaus, wenn das erste Paket der nächsten unterwegs ist. Sonst könnte derselbe Ausfall ein Paket und die Parität seiner eigenen Gruppe treffen.\n\n**Ausprobieren:** Mit einer Latenz von 50 ms warnt der Sender, dass eine Reparatur 40 ms braucht, mehr als die Hälfte davon. Strg+C beendet ihn. `--silentAudio` ersetzt die Soundkarte durch eine Attrappe:\n\n>> ./build/build/Release/sender/vergil-sender --silentAudio --latency 50\n\n**Frage:** Vier Pakete je Gruppe, Abstand zwei: Wie viel zusätzlicher Verkehr ist das, und wie lange kann eine Reparatur dauern?\n\n*Handbuch: Kapitel 6, Abschnitt „Verschränkte Parität“; Kapitel 4, Abschnitt „Paritätspakete“.*"
+    },
+    {
+      "file": "streaming/fec.cpp",
+      "line": 16,
+      "pattern": "FecEncoder::add\\(",
+      "title": "5b · So sammelt der Sender die Parität",
+      "description": "Der Sendethread reicht jedes Paket herein. Meist kommt nichts zurück, nach dem ersten Paket einer neuen Runde die fertige Parität der vorigen.\n\nAuch die Zeitstempel werden verknüpft (`lane.t ^= header->t`). Ein ersetztes Paket hat damit wieder seinen genauen Zeitpunkt."
+    },
+    {
+      "file": "receiver/receiver.cpp",
+      "line": 168,
+      "pattern": "while \\(!loop\\.shuttingDown\\(\\)\\) \\{",
+      "title": "6 · Die Phasen eines Empfängers",
+      "description": "*Antwort zu 5:* Ein Paritätspaket auf vier Pakete sind 25 % mehr. Die Parität folgt höchstens 4 × 2 = 8 Pakete nach dem verlorenen, also nach bis zu 40 ms. So viel Zeit muss die Latenz lassen.\n\n---\n\n**Etappe II: Aus dem Netz in den Ring.** Aus dem Netz kommen Pakete doppelt, vertauscht, verspätet oder gar nicht. Am Ende dieser Etappe liegt daraus eine lückenlose Folge von Frames im Ring, und zu jeder Stelle ist bekannt, wann sie zu hören sein soll.\n\n**Worauf achten**\n- Ein Empfänger durchläuft Phasen: Sender suchen, auf ein erstes Paket warten, spielen. Endet eine, beginnt die Schleife von vorn. Deshalb ist es egal, in welcher Reihenfolge man die Geräte einschaltet.\n- Die Soundkarte wird erst in `PlaybackSession` geöffnet. Da ist das Format schon aus einem echten Paket bekannt.\n- Zu jeder Wiedergabe gehört ein eigenes Objekt. Wechselt das Format, wird nichts umgebaut, sondern abgebaut und neu angelegt.\n\n**Frage:** Was außer einem Signal beendet eine laufende Wiedergabe, und wer bemerkt es? Suche in `playback_session.cpp`.\n\n*Handbuch: Kapitel 3 „Architektur“, Abschnitt „Die Phasen eines Empfängers“.*"
+    },
+    {
+      "file": "include/control_loop.h",
+      "line": 32,
+      "pattern": "bool run\\(\\) \\{",
+      "title": "6b · Eine Schleife für alle Phasen",
+      "description": "Jede Phase läuft in derselben Ereignisschleife, bis ein Handler `endPhase()` ruft.\n\n`run()` liefert `false`, wenn ein Signal kam, und jeder weitere Aufruf kehrt dann sofort zurück. So braucht keine Phase eine eigene Behandlung von Strg+C.\n\n*Handbuch: Kapitel 3, Abschnitt „Die Schleife des Hauptthreads“.*"
+    },
+    {
+      "file": "streaming/stream_assembler.cpp",
+      "line": 38,
+      "pattern": "void StreamAssembler::onDatagram\\(",
+      "title": "7 · Prüfen und einordnen",
+      "description": "*Antwort zu 6:* Fünf Sekunden ohne ein Paket (`StreamEnded`) oder ein anderes Tonformat (`FormatChanged`). Beides bemerkt `PlaybackSession::watch`, einmal je Sekunde auf dem Hauptthread. Es bekommt dafür eine Momentaufnahme vom Empfangsthread.\n\n---\n\n**Worauf achten**\n- Erst prüfen, dann benutzen. Zu kurze Pakete, fremde Köpfe und ein zweiter Sender in derselben Gruppe werden gezählt und verworfen.\n- Hier gibt es weder Socket noch Uhr. Die Ankunftszeit kommt als Argument herein. Darum lässt sich jeder Fall im Test nachstellen (Station 26).\n\n**Frage:** Bei 200 Paketen in der Sekunde läuft die Paketnummer nach 248 Tagen über. Was passiert dann?\n\n*Handbuch: Kapitel 7 „Empfang und Fehlerkorrektur“, Abschnitt „Erst prüfen, dann einordnen“.*"
+    },
+    {
+      "file": "streaming/stream_assembler.cpp",
+      "line": 85,
+      "pattern": "const std::int32_t ahead = distance\\(header->seq, expected_\\);",
+      "title": "7b · Der Abstand entscheidet",
+      "description": "**Worauf achten**\n- `distance` (am Anfang der Datei) rechnet **mit Vorzeichen**. Früher war der Abstand vorzeichenlos. Ein vertauschtes Paket sah dann aus wie eine Lücke von vier Milliarden Paketen und warf den Empfänger aus dem Takt.\n- Ein Paket landet erst im Fenster (`hold`) und kommt danach in den Ring (`release`). Dazwischen darf es warten, bis seine Vorgänger da sind.\n\n**Ausprobieren:** Der Test `swapped packets are put back in order` schickt die Pakete 0, 2, 1, 3. Gehe den Code dafür von Hand durch: Welchen Wert hat `ahead` jedes Mal? (Der Reihe nach 0, 1, 0, 0.)\n\n*Handbuch: Kapitel 7, Abschnitt „Ein Fehler, der lange unbemerkt blieb“.*"
+    },
+    {
+      "file": "streaming/stream_assembler.cpp",
+      "line": 260,
+      "pattern": "void StreamAssembler::release\\(",
+      "title": "8 · Warten oder aufgeben",
+      "description": "*Antwort zu 7:* Nichts. Auf 4.294.967.295 folgt die 0, und die Differenz der beiden ist, als Zahl mit Vorzeichen gelesen, genau 1. Der Test `sequence numbers may wrap` prüft das.\n\n---\n\nWas der Reihe nach da ist, geht sofort in den Ring. Gewartet wird nur hinter einer Lücke. Wie lange, entscheidet `outOfPatience` (nächster Schritt).\n\n**Frage:** Das übernächste Paket liegt schon im Speicher, trotzdem wartet der Empfänger. Warum spielt er es nicht einfach?\n\n*Handbuch: Kapitel 7, Abschnitt „Warten oder aufgeben“.*"
+    },
+    {
+      "file": "streaming/stream_assembler.cpp",
+      "line": 274,
+      "pattern": "bool StreamAssembler::outOfPatience\\(",
+      "title": "8b · Wann die Geduld endet",
+      "description": "**Worauf achten**\n- Aufgegeben wird erst, wenn **beides** zutrifft: Genug Pakete haben das fehlende überholt, und seit dem nächsten sind 20 ms vergangen. Die Zahl allein täuscht, denn nach einer Pause im Netz kommen zehn Pakete auf einmal.\n- Droht der Ring leerzulaufen, wird nicht mehr gewartet. Eine kurze Stille an der richtigen Stelle ist besser als ein leerer Ring, nach dem sich die Wiedergabe neu ausrichten muss.\n- `patience_` ist ohne Parität vier Pakete. Enthält der Strom Paritätspakete, wächst es auf die Dauer einer Reparatur, in der Voreinstellung zehn.\n\n**Ausprobieren:** Ersetze die letzte Zeile durch `return true;`. Dieser Test scheitert dann: Ein Schub von Paketen lässt das fehlende sofort als verloren gelten.\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"a burst does not exhaust the patience\""
+    },
+    {
+      "file": "streaming/stream_assembler.cpp",
+      "line": 215,
+      "pattern": "void StreamAssembler::repair\\(Parity& parity",
+      "title": "9 · Reparieren",
+      "description": "*Antwort zu 8:* Ein Ring kennt keine Lücken. Ohne das fehlende Paket stünde alles dahinter 5 ms zu früh. An diese Stelle gehört also entweder das Paket oder gleich viel Stille, und die lässt sich nicht mehr ersetzen. Solange Zeit ist, lohnt sich das Warten.\n\n---\n\n**Worauf achten**\n- Zuerst zählt die Funktion, wie viele Pakete der Gruppe fehlen. Repariert wird nur, wenn es genau eines ist.\n- Fehlen zwei, bleibt die Parität liegen. Kommt eines der beiden verspätet an, reicht sie für das andere.\n- Das ersetzte Paket nimmt denselben Weg wie ein empfangenes: `hold`, dann `release`. Dahinter gibt es keinen Sonderfall mehr.\n- Zum Rechnen müssen auch die Pakete der Gruppe noch da sein, die längst im Ring liegen. Das Fenster merkt sich deshalb 64 Pakete, und eine Gruppe darf sich über höchstens 48 erstrecken.\n\n**Ausprobieren:** Lösche die Zeile `t ^= slot(seq).t;`. Der Ton stimmt noch, aber der Zeitpunkt nicht, und dieser Test scheitert:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"any single loss is repaired\\, stamp included\"\n\n**Frage:** Ein Paket wurde aus der Parität ersetzt, und kurz danach kommt das Original doch noch an. Was geschieht?\n\n*Handbuch: Kapitel 7, Abschnitt „Reparieren“.*"
+    },
+    {
+      "file": "streaming/stream_assembler.cpp",
+      "line": 289,
+      "pattern": "void StreamAssembler::deliver\\(",
+      "title": "10 · In den Ring",
+      "description": "*Antwort zu 9:* Es wird als Duplikat gezählt und verworfen. `hold` hat das ersetzte Paket unter derselben Nummer eingetragen, also liefert `has()` für das Original `true`.\n\n---\n\n**Worauf achten**\n- Zwei Dinge gehen an den Audiothread: die Frames und ein kurzer Bericht „Position `first` ist zum Zeitpunkt `t` fällig“. Beide nehmen einen Ring ohne Lock.\n- `writePosition()` zählt alle Frames seit dem Anfang. Nur deshalb benennt ein Bericht eine Stelle eindeutig.\n- Passt ein Paket nicht in den Ring, kündigt `restartPending_` dem Audiothread eine neue Zeitachse an.\n\n**Frage:** Für ein verlorenes Paket schreibt `conceal` (nächster Schritt) Stille in den Ring. Warum bekommt sie keinen eigenen Bericht?\n\n*Handbuch: Kapitel 7, Abschnitt „In den Ring“.*"
+    },
+    {
+      "file": "streaming/stream_assembler.cpp",
+      "line": 308,
+      "pattern": "void StreamAssembler::conceal\\(\\)",
+      "title": "10b · Stille statt Lücke",
+      "description": "Für ein verlorenes Paket kommt genauso viel Stille in den Ring. Alle späteren Frames behalten dadurch ihre Position, und die Zeitachse läuft ungestört weiter.\n\n**Ausprobieren:** Ersetze die Bedingung mit `writeSilence` durch `if (false)`. Dann wird keine Stille mehr geschrieben, und dieser Test scheitert:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"a missing packet becomes silence once patience runs out\"\n\n*Handbuch: Kapitel 7, Abschnitt „Warum Lücken gefüllt werden müssen“.*"
+    },
+    {
+      "file": "clocksync/clock_sync.cpp",
+      "line": 275,
+      "pattern": "const auto t4 = std::chrono::nanoseconds\\{",
+      "title": "11 · Vier Zeitstempel",
+      "description": "*Antwort zu 10:* Sie braucht keinen. Die Zeitachse zieht zwischen zwei Berichten eine Gerade. Die Pakete vor und nach der Lücke liegen dank der Stille genau so viele Frames auseinander, wie ihre Zeitpunkte es verlangen.\n\n---\n\n**Etappe III: Zur richtigen Zeit.** Der Ton liegt bereit. Jetzt muss jeder Frame den Lautsprecher zu seinem Zeitpunkt verlassen. Dafür braucht der Empfänger die Uhr des Senders, eine Zeitachse und einen Regelkreis.\n\nDer Master schickt `Sync` um t1, sie kommt um t2 an. Der Slave schickt `DelayReq` um t3, sie kommt um t4 an, und `DelayResp` bringt t4 zurück. t1 und t4 liest der Master von seiner Uhr ab, t2 und t3 der Slave von seiner.\n\n**Worauf achten**\n- `a` ist der Hinweg plus der Abstand der Uhren, `b` der Rückweg minus diesen Abstand. Die halbe Differenz ist der Abstand, die halbe Summe die Laufzeit.\n- Das stimmt nur, wenn beide Wege gleich lange dauern. Der halbe Unterschied steckt als Fehler im Ergebnis, und mit diesen vier Zahlen lässt er sich nicht erkennen.\n- Eine Antwort zählt nur, wenn sie zur letzten eigenen Frage gehört und die letzte Sync-Nachricht noch frisch ist.\n- Die einzelne Messung wird nie direkt benutzt. Sie geht in den Servo.\n\n**Frage:** Der Master liest t1 = 100,0 ms und t4 = 110,3 ms ab, der Slave t2 = 105,2 ms und t3 = 115,1 ms. Wie weit geht der Slave vor, und wie lange dauert ein Weg?\n\n*Handbuch: Kapitel 5 „Uhrenabgleich“, Abschnitt „Vier Zeitstempel“.*"
+    },
+    {
+      "file": "clocksync/servo.cpp",
+      "line": 49,
+      "pattern": "void Servo::addSample\\(",
+      "title": "12 · Der Servo",
+      "description": "*Antwort zu 11:* a = 5,2 ms und b = −4,8 ms. Der Slave geht (5,2 + 4,8) / 2 = 5,0 ms vor, und ein Weg dauert (5,2 − 4,8) / 2 = 0,2 ms.\n\n---\n\n**Worauf achten**\n- **Start:** Von acht Messungen gewinnt die mit der kürzesten Laufzeit. Störungen verlängern einen Weg, sie verkürzen ihn nie. Die schnellste Messung ist also die am wenigsten gestörte.\n- **Sieb:** Jede Richtung hat ihre eigene Schwelle. Am schädlichsten ist eine Messung, bei der nur ein Weg gestört war, und im Mittel beider Wege fiele sie kaum auf.\n- **Regelung:** Die Abbildung ist ein Punkt mit einer Steigung (`skew`). Jede Messung verschiebt beides ein wenig, am Anfang mit großen Schritten, später mit kleinen.\n- **Sprung:** Fünf Fehler über 1 ms hintereinander sind kein Rauschen. Dann beginnt der Servo von vorn.\n\n**Ausprobieren:** Drehe den Vergleich in `std::min_element` um (`x.delay > y.delay`). Dieser Test scheitert dann:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"the servo seeds from eight samples and picks the lowest delay\"\n\n**Frage:** Warum gehen auch abgelehnte Messungen in das Fenster ein, aus dem die Schwelle berechnet wird?\n\n*Handbuch: Kapitel 5, Abschnitte „Der Servo“ und „Zustände“.*"
+    },
+    {
+      "file": "clocksync/clock_sync.cpp",
+      "line": 126,
+      "pattern": "void ClockSync::updateMapping\\(",
+      "title": "13 · Der Seqlock: schreiben",
+      "description": "*Antwort zu 12:* Wird das Netz dauerhaft langsamer, müssen die Schwellen mitwachsen. Gingen nur angenommene Messungen ein, bliebe die Schwelle, wo sie war. Das Sieb würde dann alles ablehnen und nie wieder etwas durchlassen.\n\n---\n\nDer Uhrenthread gibt vier Werte an den Audiothread weiter.\n\n**Worauf achten**\n- Die vier Werte gehören zusammen. Mit einem alten und drei neuen spielte der Empfänger für einen Moment zur falschen Zeit.\n- Der Schreiber macht den Zähler vorher ungerade und nachher wieder gerade.\n- Auch die vier Werte sind Atomics, mit `relaxed`. Sonst wäre das gleichzeitige Lesen und Schreiben in C++ ein Data Race, selbst wenn der Leser das Ergebnis verwirft.\n\n**Frage:** Warum kein `std::mutex`? Der Audiothread hielte ihn doch nur, um vier Zahlen zu lesen.\n\n*Handbuch: Kapitel 9 „Nebenläufigkeit“, Abschnitt „Der Seqlock“; Kapitel 5, Abschnitt „Weitergabe an den Audiothread“.*"
+    },
+    {
+      "file": "clocksync/clock_sync.cpp",
+      "line": 103,
+      "pattern": "std::optional<ClockMapping> ClockSync::mapping\\(\\) const noexcept \\{",
+      "title": "13b · Der Seqlock: lesen",
+      "description": "Der Leser liest den Zähler zweimal. War er ungerade oder hat er sich geändert, gilt das Gelesene nicht.\n\nNiemand wartet: Der Schreiber kommt immer durch, der Leser versucht es höchstens viermal. `Playback` benutzt sonst einfach die vorige Abbildung."
+    },
+    {
+      "file": "include/presentation_timeline.h",
+      "line": 49,
+      "pattern": "framesAhead\\(double m",
+      "title": "14 · Die Zeitachse",
+      "description": "*Antwort zu 13:* Gefährlich ist nicht die eigene Dauer, sondern die des anderen. Unterbricht das Betriebssystem den Uhrenthread, während er den Mutex hält, wartet der Audiothread, bis dieser unwichtigere Thread wieder an der Reihe ist. Das kann viele Millisekunden dauern, und dann ist die Frist des Callbacks vorbei.\n\n---\n\nHier kommen die Berichte aus Station 10 an.\n\n**Worauf achten**\n- Die Frage lautet: Welche Stelle im Ring ist zur Masterzeit `m` fällig? Die Antwort ist ihr Abstand zur Leseposition `k`, in Frames und mit Nachkommastellen.\n- Berichte kommen fast eine Latenz im Voraus, also bis zu 100 ms vor ihrem Zeitpunkt. Gesucht ist das Paar, das `m` einschließt. Dazwischen wird geradlinig gerechnet.\n- Man könnte auch aus den beiden neuesten Berichten zurückrechnen. Deren Zittern würde dabei bis zu zwanzigfach verstärkt: 100 ms Entfernung bei 5 ms Abstand.\n- Positionen werden als ganze Zahlen voneinander abgezogen und erst danach umgewandelt. So bleibt die Rechnung genau, egal wie lange der Strom schon läuft.\n\n**Ausprobieren:** Ersetze die Bedingung der Schleife durch `false`. Dann gelten immer die beiden ältesten Berichte, und dieser Test scheitert:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"interpolates between the reports around the time asked about\"\n\n**Frage:** Der Sender verstummt mitten im Strom. Was liefert `framesAhead` danach, und was folgt daraus?\n\n*Handbuch: Kapitel 8 „Wiedergabe“, Abschnitt „Die Zeitachse“.*"
+    },
+    {
+      "file": "receiver/playback.cpp",
+      "line": 50,
+      "pattern": "void Playback::play\\(",
+      "title": "15 · Der Callback der Wiedergabe",
+      "description": "*Antwort zu 14:* Es rechnet aus den beiden letzten Berichten weiter. Fällig ist dann ein Frame, den es im Ring noch gar nicht gibt. Der Ring läuft leer, `play` beginnt von vorn, und der Regelkreis wartet still, bis wieder Pakete da sind.\n\n---\n\n**Worauf achten**\n- Der Ablauf ist immer gleich: Fehler messen (`timingError`), Regelkreis fragen (`loop_.update`), umrechnen (`resampler_.process`), Lautstärke (`gain_.apply`).\n- Ohne Uhr kein Ton. Solange keine Abbildung da ist, hält der Empfänger nur die neuesten Frames bereit und spielt Stille.\n- Der Resampler liest direkt aus dem Ring. Erst `commitRead` gibt den Platz für den Empfangsthread frei.\n\n**Frage:** Warum zählt `timingError` (nächster Schritt) am Ende noch `resampler_.inputDistance()` dazu?\n\n*Handbuch: Kapitel 8, Abschnitt „Wenn etwas schiefgeht“.*"
+    },
+    {
+      "file": "receiver/playback.cpp",
+      "line": 131,
+      "pattern": "std::optional<double> Playback::timingError\\(",
+      "title": "15b · Die Frage bei jedem Callback",
+      "description": "Drei Zeilen tragen alles: Wann ist dieser Callback zu **hören** (`heardLocal_`)? Welche Masterzeit ist das (`heardMaster_`)? Welcher Frame wäre dann dran (`framesAhead`)?\n\nDie Ausgabelatenz gehört dazu. Vom Callback bis zum Schall vergeht bei jedem Gerät eine andere Zeit, und nur wer sie kennt, trifft den Zeitpunkt. Station 20 misst sie.\n\n*Handbuch: Kapitel 8, Abschnitt „Die Frage bei jedem Callback“.*"
+    },
+    {
+      "file": "include/rate_loop.h",
+      "line": 74,
+      "pattern": "\\[\\[nodiscard\\]\\] Step update\\(double tD",
+      "title": "16 · Der Regelkreis",
+      "description": "*Antwort zu 15:* Der Resampler hat schon Frames gelesen, die noch nicht erklungen sind: Für jeden Ausgabewert braucht er auch die rund 32 Frames dahinter. Die Leseposition ist dem Ton also voraus, und `inputDistance` sagt, um wie viel. Ohne diesen Anteil läge der Empfänger etwa 0,7 ms daneben.\n\n---\n\n**Worauf achten**\n- Drei Phasen: `Waiting` (still, bis der fällige Frame da ist), `Settling` (vier Sekunden lang schnell regeln), `Running` (ruhig regeln).\n- Zum Start wird geschnitten, nicht geregelt. Frames, deren Zeitpunkt vorbei ist, fallen weg. Übrig bleibt ein Fehler von weniger als einem Frame.\n- Über 5 ms Fehler beginnt der Kreis von vorn. Mit höchstens 0,5 % Korrektur bräuchte er dafür mindestens eine Sekunde.\n- `integral_` lernt, um wie viel die Soundkarten von Sender und Empfänger verschieden schnell laufen. Ist der Kreis eingeschwungen, kommt fast die ganze Korrektur von dort.\n\n**Ausprobieren:** Setze in `setBandwidth` am Ende `ki_ = 0.0;`. Zwei Tests scheitern, darunter die Simulation des geschlossenen Kreises: Ohne den integralen Anteil bleibt immer ein Rest.\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"[rate_loop]\"\n\n**Frage:** Warum behält `restart()` den gelernten Wert `integral_`, während `configure()` ihn löscht?\n\n*Handbuch: Kapitel 8, Abschnitt „Der Regelkreis“; Kapitel 2, Abschnitt „Regelkreise“.*"
+    },
+    {
+      "file": "include/resampler.h",
+      "line": 138,
+      "pattern": "void compute\\(std::int16_t\\* out\\) const noexcept \\{",
+      "title": "17 · Der Resampler",
+      "description": "*Antwort zu 16:* Nach `restart()` sind es noch dieselben beiden Soundkarten. Ihr Unterschied gilt weiter, und der Kreis schwingt schneller ein. `configure()` leitet eine neue Wiedergabe ein, vielleicht mit einem anderen Sender. Da wäre der alte Wert falsch.\n\n---\n\n**Worauf achten**\n- Jeder Ausgabewert ist eine gewichtete Summe aus 64 Eingabewerten. Die Gewichte hängen davon ab, wo der Ausgabewert zwischen zwei Eingabewerten liegt (`frac_`).\n- Die Gewichte stehen in einer Tabelle für 256 Zwischenstellen. Dazwischen wird linear gemischt. Sinus und Fensterfunktion rechnet niemand im Audiothread aus.\n- Das Verhältnis darf sich bei jedem Callback ändern. Es bestimmt nur, wie weit `frac_` nach jedem Ausgabewert weiterrückt.\n- Am Ende wird begrenzt (`clamp`). Eine Summe knapp über dem Höchstwert liefe sonst ins Negative über, und das knackt laut.\n\n**Ausprobieren:** Lass in `inputDistance` das `- frac_` weg. Im Betrieb sähe der Regelkreis dann einen Sägezahn, der nicht da ist, und dieser Test scheitert:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"input distance tracks the output position exactly\"\n\n**Frage:** Statt 64 Werten könnte man nur die beiden Nachbarn nehmen und linear dazwischen rechnen. Was klänge schlechter?\n\n*Handbuch: Kapitel 8, Abschnitt „Der Resampler“; Kapitel 2, Abschnitt „Resampling“.*"
+    },
+    {
+      "file": "receiver/receiver_agent.cpp",
+      "line": 41,
+      "pattern": "void ReceiverAgent::onMessage\\(",
+      "title": "18 · Sender finden",
+      "description": "*Antwort zu 17:* Hohe Töne würden leiser, und es kämen Töne hinzu, die in der Aufnahme nicht vorkommen. Wie stark, hängt von `frac_` ab, und das wandert langsam. Man hörte also eine Klangfarbe, die sich ständig ändert.\n\n---\n\n**Etappe IV: Finden, bedienen, einmessen.** Die Kette spielt. Jetzt geht es darum, wie Sender und Empfänger zueinander finden, wie man sie von einem anderen Rechner aus bedient und wie man die eine Zahl misst, die Vergil nicht selbst wissen kann.\n\n**Worauf achten**\n- Sender und Empfänger melden sich jede Sekunde in einer gemeinsamen Multicast-Gruppe. Es gibt keinen zentralen Dienst und keine Adressen, die man eintragen müsste.\n- Aus der Meldung kommen Name und Gruppen des Senders. `from` ist die Schnittstelle, über die sie ankam. Damit steht fest, auf welchem Weg der Sender erreichbar ist, auch wenn der Rechner in mehreren Netzen hängt.\n- Das Suchen (`waitForSender`, weiter oben) ist eine Phase wie in Station 6: Die Schleife läuft, bis dieser Handler `endPhase()` ruft.\n- Nach einem Befehl meldet sich der Empfänger sofort, auch wenn sich nichts geändert hat. Diese Meldung ist die Quittung.\n\n**Ausprobieren:** Starte einen Empfänger, der eine Attrappe als Soundkarte benutzt:\n\n>> ./build/build/Release/receiver/vergil-receiver --silentAudio --name test\n\nIn einem zweiten Terminal zeigt `./build/build/Release/ctl/vergil-ctl list` ihn mit „waiting for a stream“.\n\n**Frage:** Zwei Empfänger heißen beide `kueche`. Was bewirkt `vergil-ctl volume kueche 40`, und was zeigt `vergil-ctl list`?\n\n*Handbuch: Kapitel 10 „Suche und Steuerung“, Abschnitte „Alle sagen, wer sie sind“ und „Eine Schnittstelle, ein Socket“.*"
+    },
+    {
+      "file": "control/control_client.cpp",
+      "line": 23,
+      "pattern": "ControlClient::setLevel\\(",
+      "title": "19 · Lautstärke: ein Befehl ohne Verbindung",
+      "description": "*Antwort zu 18:* Beide stellen ihre Lautstärke um, denn der Befehl geht an einen Namen und nicht an eine Adresse. `vergil-ctl list` zeigt aber nur einen Eintrag, weil es sich die Geräte nach Namen merkt. Namen sollten deshalb eindeutig sein.\n\n---\n\n**Worauf achten**\n- Der Befehl wird alle 200 ms wiederholt, bis die Meldung des Empfängers den neuen Wert zeigt. Nach 2,5 Sekunden gilt das Gerät als nicht erreichbar.\n- Der Befehl nennt das Ziel („40“) und nicht die Änderung („10 leiser“). Nur deshalb darf man ihn beliebig oft wiederholen.\n- Frühere Meldungen werden zuerst gelöscht. Sonst könnte eine alte den Wert bestätigen, obwohl das Gerät längst aus ist.\n\n**Frage:** Der Befehl kommt an, aber die Meldung des Empfängers geht im WLAN verloren. Was geschieht?\n\n*Handbuch: Kapitel 10, Abschnitt „Lautstärke stellen“.*"
+    },
+    {
+      "file": "include/gain.h",
+      "line": 44,
+      "pattern": "void apply\\(std::int16_t\\* samples",
+      "title": "19b · Die Lautstärke im Audiothread",
+      "description": "Im Audiothread kommt nur eine einzige atomare Zahl an. `apply` nähert sich ihr allmählich, in höchstens 20 ms, weil ein Sprung knacken würde.\n\n**Ausprobieren:** Ersetze in `updateTarget` `x * x * x` durch `x`. Dieser Test scheitert dann. Warum die dritte Potenz? Der Kommentar über der Klasse erklärt es.\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"half the volume is an eighth of the amplitude\"\n\n*Handbuch: Kapitel 8, Abschnitt „Lautstärke“.*"
+    },
+    {
+      "file": "calibrate/calibrate.cpp",
+      "line": 318,
+      "pattern": "Result measure\\(Setup& setup",
+      "title": "20 · Einmessen",
+      "description": "*Antwort zu 19:* Nach 200 ms schickt `vergil-ctl` denselben Befehl noch einmal. Der Empfänger stellt denselben Wert noch einmal ein, hörbar ändert sich nichts, und er meldet sich erneut. Genau dafür meldet er sich auch dann, wenn nichts zu ändern war.\n\n---\n\n**Worauf achten**\n- Der Sender schickt mit `--testSignal` zu Beginn jeder Sekunde einen kurzen Rauschimpuls. Aus dem Paket geht hervor, wann er zu hören sein soll, aus der Aufnahme, wann er zu hören war.\n- `vergil-calibrate` nimmt dafür selbst am Uhrenabgleich teil und liest den Strom mit. Es fragt den Empfänger nicht nach seiner Meinung, sondern hört hin.\n- `OnlyThisOne` schaltet alle anderen Räume stumm und im Destruktor wieder ein. Das klappt auch nach einem Fehler oder nach Strg+C.\n\n**Frage:** Eingestellt ist `outputLatency = 10`. Der Impuls kommt 25 ms zu spät an, das Mikrofon braucht 5 ms und steht einen Meter entfernt. Welcher Wert ist richtig?\n\n*Handbuch: Kapitel 11 „Kalibrierung“, Abschnitt „So wird gemessen“.*"
+    },
+    {
+      "file": "calibrate/calibrate.cpp",
+      "line": 381,
+      "pattern": "result\\.suggested = ",
+      "title": "20b · Der Vorschlag",
+      "description": "Der Vorschlag ist die bisherige Einstellung plus die gemessene Verspätung, abzüglich Mikrofonlatenz und Schallweg.\n\nGerechnet wird mit dem Median. Ein einzelner Ausreißer ändert daran fast nichts.\n\n*Handbuch: Kapitel 11, Abschnitt „Was das Mikrofon selbst hinzufügt“.*"
+    },
+    {
+      "file": "calibrate/latency_analysis.cpp",
+      "line": 111,
+      "pattern": "std::optional<BurstMatch> findBurst\\(",
+      "title": "21 · Den Impuls finden",
+      "description": "*Antwort zu 20:* 10 + 25 − 5 − 2,9 = 27,1 ms. Der Schall braucht für einen Meter bei 343 m/s rund 2,9 ms. Diese Zeit gehört wie die des Mikrofons zur Messung und nicht zum Lautsprecher.\n\n---\n\n**Worauf achten**\n- Gesucht wird mit **Korrelation**: Das bekannte Muster wandert über die Aufnahme. Wo es passt, wird die Summe groß, während sich anderes Geräusch herausmittelt.\n- Der höchste Wert liegt fast nie genau auf einem Abtastwert. Eine Parabel durch die drei höchsten liefert den Rest, genauer als ein Abtastwert.\n- Verglichen werden Beträge, denn manche Mikrofone und Verstärker drehen das Signal um.\n- `clarity` sagt, wie weit die Spitze den Durchschnitt überragt. Reicht das nicht, heißt die Antwort „nichts gefunden“ und nicht irgendeine Zahl.\n\n**Ausprobieren:** Vergleiche in `louder` ohne `std::abs`. Dieser Test scheitert dann:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"a quiet\\, inverted burst in noise is still found\"\n\n**Frage:** `measure` sucht jeden Impuls nur in einem Fenster von 100 ms vor bis 500 ms nach seinem Zeitpunkt. Warum nicht in der ganzen Aufnahme?\n\n*Handbuch: Kapitel 11, Abschnitte „Wann war der Impuls zu hören?“ und „Wenn die Messung unruhig ist“.*"
+    },
+    {
+      "file": "receiver/receiver.cpp",
+      "line": 110,
+      "pattern": "app\\.set_config\\(\"--config\"",
+      "title": "22 · Eine Einstellung, zwei Wege",
+      "description": "*Antwort zu 21:* Der Impuls kommt jede Sekunde wieder und klingt immer gleich. In der ganzen Aufnahme gäbe es viele gleich gute Treffer. Das Fenster ist kürzer als eine Sekunde und enthält nur den, der zu diesem Zeitpunkt gehört.\n\n---\n\n**Etappe V: Konfiguration und Betrieb.** Aus dem Programm wird ein Gerät, das nach dem Einschalten von selbst spielt. Dazu gehören eine Datei mit Einstellungen, ein Dienst und eine Installation, die nichts kaputt macht.\n\nDiese beiden Zeilen machen aus allen Optionen auch Einträge einer Datei.\n\n**Worauf achten**\n- Jede lange Option gibt es auch in der Datei, ohne die beiden Striche. Es gibt keine zweite Liste zu pflegen, und die Prüfung gilt für beide Wege: `outputLatency = -5` wird abgelehnt.\n- Die Kommandozeile gewinnt gegen die Datei. So probiert man einen Wert aus, ohne die Datei anzufassen.\n- Ein unbekannter Name ist ein **Fehler**. Mit `outputLatenci = 12` würde der Empfänger sonst ohne ein Wort starten, und der Raum käme weiter zu spät.\n\n**Ausprobieren:** Schreibe `outputLatenci = 12` in eine Datei `test.toml` und starte `vergil-receiver --config test.toml`. Das Programm endet mit „INI was not able to parse outputLatenci“.\n\n**Frage:** In `sender.toml` steht `latency = 100`, gestartet wird mit `--config sender.toml --latency 50`. Was gilt, und warum erscheint eine Warnung?\n\n*Handbuch: Kapitel 12 „Betrieb und Konfiguration“, Abschnitt „Die Konfigurationsdateien“.*"
+    },
+    {
+      "file": "packaging/config/receiver.toml",
+      "line": 17,
+      "pattern": "outputLatency = 0",
+      "title": "22b · Die Datei, die mit installiert wird",
+      "description": "Aktive Zeilen zeigen die Voreinstellungen, auskommentierte, was sonst noch möglich ist. Die Datei ist zugleich ihre Anleitung.\n\n`outputLatency` ist die Zahl, die `vergil-calibrate` in Station 20 vorschlägt. Sie ist in jedem Raum eine andere."
+    },
+    {
+      "file": "conanfile.txt",
+      "line": 1,
+      "pattern": "\\[requires\\]",
+      "title": "23 · Abhängigkeiten und Build",
+      "description": "*Antwort zu 22:* 50 ms, denn die Kommandozeile gewinnt. Die Warnung kommt vom Sender: Mit der eingestellten Parität kann eine Reparatur 40 ms dauern, und das ist mehr als die Hälfte der Latenz.\n\n---\n\n**Worauf achten**\n- Vier fremde Bibliotheken mit festen Versionen. Conan lädt oder baut sie und schreibt die Dateien, mit denen CMake sie findet, dazu das Preset `conan-release`.\n- Was sich ohne Soundkarte und Netz prüfen lässt, steckt nicht in den Programmen, sondern in Bibliotheken wie `streaming`, `clocksync` und `control` oder in Headern. Dieselben Teile bindet `vergil_tests` ein.\n\n**Frage:** Warum stehen hier feste Versionen und keine Bereiche wie „3.x“?\n\n*Handbuch: Kapitel 13 „Build, Tests und Messungen“, Abschnitt „Der Build“; Kapitel 3, Abschnitt „Bibliotheken“.*"
+    },
+    {
+      "file": "CMakeLists.txt",
+      "line": 16,
+      "pattern": "option\\(VERGIL_WARNINGS_AS_ERRORS",
+      "title": "23b · Die Schalter des Builds",
+      "description": "Drei Schalter, alle aus. `VERGIL_NATIVE_ARCH` ist nur richtig, wenn das Programm auf derselben Art Rechner läuft, auf der es gebaut wird.\n\nDie Ziele heißen `sender` und `receiver`, die Programme `vergil-sender` und `vergil-receiver`. In `/usr/local/bin` wäre `receiver` zu allgemein. Den Namen setzt `receiver/CMakeLists.txt`."
+    },
+    {
+      "file": "CMakeLists.txt",
+      "line": 107,
+      "pattern": "foreach\\(service sender receiver\\)",
+      "title": "24 · Installieren, ohne etwas zu überschreiben",
+      "description": "*Antwort zu 23:* Damit der Build heute und in einem Jahr dasselbe ergibt, auf dem eigenen Rechner wie in der CI. Eine neue Version kommt dann bewusst dazu, als eigene Änderung in der Historie, und wenn danach etwas nicht mehr geht, sieht man, woran es liegt.\n\n---\n\n**Worauf achten**\n- Die Programme kommen auf jedem System nach `bin`. Dienste und Einstellungen gibt es nur unter Linux dazu.\n- `configure_file` ersetzt die Platzhalter `@…@` in der Vorlage. So steht im Dienst der Pfad, unter dem das Programm wirklich liegt.\n- Eine Einstellungsdatei wird nur angelegt, wenn noch keine da ist. Ein einfaches `install(FILES …)` würde bei jedem Update die gemessene Latenz mit einer Null überschreiben.\n- `DESTDIR` steht nur in der Prüfung. `file(INSTALL …)` setzt es selbst davor.\n\n**Ausprobieren:** Führe unter Linux zweimal `DESTDIR=/tmp/probe cmake --install build/build/Release` aus. Beim zweiten Mal steht dort „Keeping: /tmp/probe/etc/vergil/receiver.toml“, und das eigene System bleibt unberührt.\n\n**Frage:** Eine neue Version kennt eine Einstellung mehr, eine andere ist weggefallen. Was merkt jemand, dessen alte Datei erhalten blieb?\n\n*Handbuch: Kapitel 12, Abschnitt „Bauen und installieren“.*"
+    },
+    {
+      "file": "packaging/systemd/vergil-receiver.service.in",
+      "line": 7,
+      "pattern": "\\[Service\\]",
+      "title": "25 · Der Dienst",
+      "description": "*Antwort zu 24:* Von der neuen Einstellung nichts: Sie hat ihre Voreinstellung, bis man sie einträgt. Steht dagegen die weggefallene noch in der Datei, startet der Dienst nicht mehr, weil unbekannte Namen ein Fehler sind. Die Meldung im Journal nennt den Namen.\n\n---\n\n**Worauf achten**\n- `Restart=always` gehört zum Entwurf. Fehlt beim Start die Soundkarte, beendet sich der Empfänger mit einer klaren Meldung, und systemd versucht es alle drei Sekunden wieder.\n- `DynamicUser` legt für die Laufzeit einen eigenen Benutzer an, ohne Passwort und ohne Heimverzeichnis. An die Soundkarte kommt er über die Gruppe `audio`.\n- `LimitRTPRIO` erlaubt Echtzeitpriorität ohne root. Fehlt das Recht, läuft der Empfänger trotzdem und meldet, dass er mit normaler Priorität auskommen muss.\n- Der Rest nimmt dem Dienst weg, was er nicht braucht: Schreibrechte am System, Heimverzeichnisse, Kernel-Einstellungen, andere Arten von Sockets.\n\n**Ausprobieren:** Nach der Installation prüft `systemd-analyze verify /etc/systemd/system/vergil-receiver.service` die Datei, ohne den Dienst zu starten.\n\n**Frage:** Ohne Soundkarte beendet sich der Empfänger, ohne Sender sucht er beliebig lange weiter. Warum dieser Unterschied?\n\n*Handbuch: Kapitel 12, Abschnitte „Als Dienst“ und „Einen Raum einrichten“.*"
+    },
+    {
+      "file": "tests/test_stream_assembler.cpp",
+      "line": 47,
+      "pattern": "struct Rig \\{",
+      "title": "26 · Ein Test ohne Netz und ohne Uhr",
+      "description": "*Antwort zu 25:* Ein fehlender Sender ist der Normalfall, denn er wird vielleicht erst abends eingeschaltet. Eine fehlende Soundkarte ist meist ein Fehler, etwa ein falscher Name in der Datei, und den soll man sofort sehen. Das Wiederholen übernimmt systemd, das es ohnehin kann.\n\n---\n\n**Etappe VI: Woher wissen wir, dass es stimmt?** Synchronität hört man erst, wenn sie fehlt. Die letzten drei Stationen zeigen, wie Vergil geprüft wird: jeder Teil für sich, alles zusammen, und auf jedem Betriebssystem.\n\n**Worauf achten**\n- Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle Tests in wenigen Sekunden.\n- Jedes Paket trägt seine Nummer als Ton. Am Inhalt des Rings sieht man deshalb, was wo gelandet ist.\n\n**Frage:** Welche Art von Fehlern kann ein solcher Test grundsätzlich nicht finden?\n\n*Handbuch: Kapitel 13, Abschnitt „Unit-Tests“.*"
+    },
+    {
+      "file": "tests/test_stream_assembler.cpp",
+      "line": 152,
+      "pattern": "TEST_CASE\\(\"a missing packet becomes silence once patience runs out\"",
+      "title": "26b · Ein Verlust im Test",
+      "description": "`rig.send({0, 2, 3, 4, 5})` ist der ganze Versuch: Paket 1 fehlt. Nach 15 ms wartet der Empfänger noch, nach 20 ms steht an seiner Stelle Stille (`-1`).\n\nGeprüft wird auch die Zeitachse: Das Paket nach der Lücke steht genau zwei Pakete weit im Strom.\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"a missing packet becomes silence once patience runs out\""
+    },
+    {
+      "file": "tools/smoke_test.py",
+      "line": 41,
+      "pattern": "def true_errors\\(",
+      "title": "27 · Der Smoke-Test kennt die Wahrheit",
+      "description": "*Antwort zu 26:* Alles, was erst zwischen den Teilen entsteht: Fehler zwischen Threads, falsche Einstellungen am Socket, das Zusammenspiel von Uhr, Regelkreis und Soundkarte. Dafür gibt es den ThreadSanitizer und den Smoke-Test.\n\n---\n\nDas Skript startet die echten Programme mit echten Sockets, jedes mit einer Attrappe als Soundkarte.\n\n**Worauf achten**\n- Sender und Empfänger laufen auf **einem** Rechner und haben dieselbe Uhr. Lokale Zeit und Masterzeit müssten also gleich sein. Jeder Unterschied ist ein Fehler des Uhrenabgleichs, und dazu kommt der Fehler des Regelkreises.\n- Die Attrappen gehen mit Absicht falsch (`--silentAudioDrift`), die eine 60 ppm zu schnell, die andere 80 ppm zu langsam. Ohne Regelkreis liefen die Empfänger auseinander.\n- Vor dem Start liest das Skript die Last des Rechners. Ist er ausgelastet, warnt es, denn dann sagen die Zeiten wenig.\n\n**Ausprobieren:** Nach gut 15 Sekunden steht da, wie weit die Empfänger auseinanderliegen. Das geht nur auf einem ruhigen Rechner. Bei mehreren Netzen gehört noch `-n` mit dem Namen der Schnittstelle dazu.\n\n>> cmake --build --preset conan-release && python3 tools/smoke_test.py --bin-dir build/build/Release\n\n**Frage:** Ein Empfänger meldet in seinem Log einen Fehler von 3 µs, der Smoke-Test errechnet für ihn aber 80 µs. Wer hat recht?\n\n*Handbuch: Kapitel 13, Abschnitte „Der Smoke-Test“ und „Messwerte“.*"
+    },
+    {
+      "file": ".github/workflows/ci.yml",
+      "line": 23,
+      "pattern": "        include:",
+      "title": "28 · Drei Betriebssysteme",
+      "description": "*Antwort zu 27:* Beide. Der Empfänger misst seinen Fehler an dem, was er für die Masterzeit hält. Liegt diese Vorstellung um 77 µs daneben, merkt er davon nichts. Der Smoke-Test sieht es, weil er beide Zeiten vergleichen kann.\n\n---\n\n**Worauf achten**\n- Bei jedem Pull Request und jedem Push auf `main` macht die CI dasselbe wie man selbst: Conan, Preset, `ctest`. Was dort scheitert, lässt sich mit den Befehlen aus der `README.md` nachstellen.\n- Unter Linux wird zusätzlich installiert, und systemd prüft beide Dienste. Das ist der Test für die **Konfiguration**.\n- Ein eigener Lauf baut mit ThreadSanitizer. Er findet gleichzeitige Zugriffe auch dann, wenn ein Test trotz des Fehlers bestanden hätte.\n- Der Smoke-Test fehlt mit Absicht. Auf geteilten Rechnern schwanken die Zeiten zu stark, und einen Test, der zufällig scheitert, beachtet bald niemand mehr.\n\n**Frage:** Was wäre ohne die Zeile `fail-fast: false` anders?\n\n*Handbuch: Kapitel 13, Abschnitt „CI“; Kapitel 15 „Grenzen und Ausblick“, Abschnitt „Was noch nicht erprobt ist“.*"
+    },
+    {
+      "title": "Prüfe dich selbst",
+      "description": "*Antwort zu 28:* Scheitert ein System, bräche GitHub die beiden anderen Läufe ab. Man wüsste dann nicht, ob der Fehler überall auftritt oder nur dort.\n\n---\n\n# Prüfe dich selbst\n\nOhne Blick in den Code:\n\n1. **Der Weg eines Frames:** Erkläre den Weg vom Mikrofon zum Lautsprecher. Nenne an jeder Stelle den Thread und den Puffer, in dem der Frame gerade liegt.\n2. **Die drei Uhren:** Welche Uhren gleicht Vergil an, welcher Baustein gehört zu welcher, und was hört man, wenn er fehlt?\n3. **Ein Verlust:** Ein Paket geht im WLAN verloren. Was geschieht in den nächsten 50 ms, mit Parität und ohne?\n4. **Nebenläufigkeit:** Wo übergibt ein Thread Daten über einen Ring, wo über den Seqlock, wo über eine einzelne atomare Zahl, und warum jeweils gerade so?\n5. **Zeit oder Anzahl:** Nenne zwei Stellen, an denen der Code vergangene Zeit misst, statt Ereignisse zu zählen. Was ginge sonst schief?\n6. **Einrichten:** Ein Raum hallt nach. Welche Einstellung ist falsch, wie misst man sie, in welche Datei gehört der Wert, und ab wann gilt er?\n7. **Betrieb:** Ein Raspberry Pi startet ohne Soundkarte, und nach einer Minute steckt jemand sie an. Was geschieht der Reihe nach?\n8. **Entscheidungen:** Nenne drei Entscheidungen aus Kapitel 14 des Handbuchs mit ihrer Begründung."
+    }
+  ]
+}
