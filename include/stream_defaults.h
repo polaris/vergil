@@ -17,11 +17,11 @@ constexpr unsigned int kPeriodSizeInFrames = 240;
 constexpr unsigned int kNumPeriods = 3;
 
 // The time filters' smoothing, the sender's capture clock and the receiver's
-// device and arrivals alike: fast for the first seconds after a (re)start,
-// so start-up bursts settle quickly, then slow.
+// device and arrivals alike: fast after a (re)start, so start-up bursts settle
+// quickly, then slower and slower, with this time constant.
 constexpr double kStartBandwidth = 1.0;    // Hz
 constexpr double kBandwidth = 0.05;        // Hz
-constexpr double kStartSeconds = 4.0;
+constexpr double kStartSeconds = 2.0;
 
 }  // namespace streaming
 

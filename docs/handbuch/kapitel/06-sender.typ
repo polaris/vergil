@@ -23,13 +23,26 @@ Alles geschieht ohne Warten und ohne Speicheranforderung:
 
 Ein ausgelasteter Rechner lässt einen Callback auch einmal 300 ms zu spät kommen. In einer frühen Fassung folgte das Filter dem brav. Ein einziger solcher Ausreißer verbog Phase *und* Rate für viele Sekunden, im Extremfall hielt das Filter eine 48-kHz-Karte für eine mit 27 kHz. Heute gilt:
 
-#auszug("include/time_filter.h", "        if (std::abs(error_) > outlier_) {", bis: "            outlying_ = lost_ = false;", markiert: ("t1_ += e2_;", "lost_ = t - steadySince_"))
+#auszug("include/time_filter.h", "        if (error_ > outlier_) {", bis: "            lost_ = sum_ / count_ < -outlier_;", markiert: ("t1_ += e2_;", "lost_ = t - steadySince_", "lost_ = sum_ / count_"))
 
-- Liegt ein Callback mehr als 20 ms (oder zwei Perioden) daneben, zählt die *Vorhersage*, nicht die Messung. Ein so großer Fehler sagt etwas über den Rechner aus, nicht über den Quarz der Karte.
+- Kommt ein Callback mehr als 20 ms (oder zwei Perioden) zu spät, zählt die *Vorhersage*, nicht die Messung. Ein so großer Fehler sagt etwas über den Rechner aus, nicht über den Quarz der Karte.
 - Die geschätzte Rate darf höchstens 0,5 % vom Nennwert abweichen. So ungenau ist keine Soundkarte.
 - Nach einem Schluckauf holt der Treiber alle aufgestauten Callbacks in einem Rutsch nach, und der Abstand zur Linie schrumpft sofort. Bleibt er dagegen 50 ms lang etwa gleich, hat die Karte wirklich Ton verloren, und die alte Linie stimmt nicht mehr. Das Filter meldet `lost()`. Nach einer Viertelsekunde abseits der Linie meldet es das in jedem Fall.
+- Zu *früh* ruft kein Rechner einen Callback auf, auch kein ausgelasteter. Kommen Callbacks im Mittel mehr als 20 ms zu früh, liegt also die Linie falsch, etwa weil schon der allererste Callback verspätet war. Auch das meldet `lost()`, und zwar sofort.
 
 #merke[`lost()` misst die *vergangene Zeit*, nicht die Zahl der Callbacks. Nach einer Blockade kommen viele davon fast gleichzeitig. Wer sie zählt, hält einen Schluckauf für einen dauerhaften Verlust.]
+
+=== Verspätete Callbacks <kap-sender-verspaetung>
+
+Auch Verspätungen unter 20 ms verbiegen die Linie, vor allem in den ersten Sekunden, in denen das Filter schnell folgt. Auf einem ausgelasteten Rechner lag sie dann bis zu 13 ms daneben. Dagegen hilft dieselbe Beobachtung wie eben: Störungen haben eine Richtung. `count` entscheidet, wie viel von einem Fehler zählt:
+
+#auszug("include/time_filter.h", "    double count(double t) noexcept {", davor: 1, markiert: ("const double limit", "return std::min(sum_"))
+
+- *Eine Verspätung zählt höchstens 0,5 ms* (`kLateSeconds`). Kommt ein Callback dagegen zu früh, zählt der ganze Fehler. So bleibt die Linie bei den pünktlichen Callbacks.
+- *Was alle gemeinsam haben, zählt trotzdem.* Kam in der letzten halben bis ganzen Sekunde selbst der pünktlichste Callback 3 ms zu spät, lag das nicht am Rechner. Die Karte hat dann ein wenig Ton verloren, und die Linie rückt nach. Die kleinste Verspätung steht in `least_` und `leastBefore_`.
+- *Callbacks desselben Augenblicks zählen als einer.* Manche Geräte verlangen mehr als einen Block auf einmal und lösen dafür mehrere Callbacks direkt nacheinander aus. Die ersten davon sind gegenüber der Linie zu spät, die letzten zu früh, ohne dass etwas gestört wäre. Deshalb zählt nur ihr Mittelwert.
+
+Der Preis: Verliert die Karte weniger als 20 ms Ton, folgt die Linie eine halbe bis ganze Sekunde später, als sie es ohne diese Regel täte.
 
 === Ein neuer Anfang heißt neue Session
 
@@ -130,4 +143,5 @@ Statt des Eingangs sendet `--testSignal` einen Rauschimpuls von 10 ms zu Beginn 
   [Warum misst `lost()` Zeit und nicht Callbacks?],
   [Welche Verluste kann `--fec 4 --fecStride 2` nicht reparieren?],
   [Warum darf die Reparatur nicht länger dauern als die Latenz?],
+  [Warum zählt ein verspäteter Callback höchstens 0,5 ms, ein zu früher aber ganz?],
 )

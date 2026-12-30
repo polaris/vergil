@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -12,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <random>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -88,6 +90,18 @@ struct Rig {
         }
     }
 
+    // The same as run() on a host that stops again and again, for up to
+    // `longest` seconds. The callbacks due meanwhile run when it goes on.
+    void runBusy(double end, double longest, unsigned seed) {
+        std::mt19937 rng{seed};
+        std::exponential_distribution<double> pause{1.0 / 0.25};
+        std::uniform_real_distribution<double> length{0.0, longest};
+        while (nextCallback < end) {
+            run(nextCallback + pause(rng));
+            stall(length(rng), After::CatchesUp);
+        }
+    }
+
     // A new session, whose sequence numbers and packets start anew.
     void restartSender(double pause) {
         ++session;
@@ -100,6 +114,15 @@ struct Rig {
         return kPeriod * static_cast<double>(std::count_if(heard.begin(), heard.end(), [](const Block& block) {
             return !block.silent && std::abs(block.late) > kInTime;
         }));
+    }
+
+    // How far from its time a sound was heard at most, in seconds.
+    [[nodiscard]] double furthestOff() const {
+        double furthest = 0.0;
+        for (const Block& block : heard) {
+            furthest = std::max(furthest, std::abs(block.late));
+        }
+        return furthest;
     }
 
     // The first time from which on every block is heard, and in time.
@@ -209,6 +232,16 @@ TEST_CASE("callbacks held up by a busy host play what they would have played", "
     rig.run(4.0);
     REQUIRE(rig.misplaced() == 0.0);
     REQUIRE(rig.settledAt() < kWarmup + 0.1 + 0.02);
+}
+
+TEST_CASE("a host that is busy from the start keeps sound in time", "[playback]") {
+    const unsigned seed = GENERATE(range(1u, 11u));
+    CAPTURE(seed);
+    Rig rig{0.3};
+    rig.runBusy(6.0, 0.1, seed);
+    rig.run(9.5);
+    REQUIRE(rig.played.underrunFrames == 0);
+    REQUIRE(rig.furthestOff() < 1.5e-3);
 }
 
 TEST_CASE("after a gap in the device sound returns to its presentation time", "[playback]") {

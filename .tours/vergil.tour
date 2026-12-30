@@ -24,16 +24,23 @@
     },
     {
       "file": "include/time_filter.h",
-      "line": 57,
+      "line": 73,
       "pattern": "void update\\(double t\\) noexcept \\{",
       "title": "3 · Das Zeitfilter: aus Zittern wird eine Linie",
-      "description": "*Antwort zu 2:* Zwei Pakete lägen im Ring direkt hintereinander, obwohl zwischen ihnen 5 ms fehlen, und alles danach stünde 5 ms zu früh. Mit der Lücke in der Nummer füllt der Empfänger die 5 ms mit Stille, und die Zeitachse stimmt weiter.\n\n---\n\n**Worauf achten**\n- Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.\n- Liegt ein Callback mehr als 20 ms daneben, war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.\n- Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`.\n- Gemessen wird die **vergangene Zeit**, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal, und der Abstand schrumpft sofort.\n\n**Ausprobieren:** Setze `kOutlierSeconds` auf `10.0`. Dieser Test scheitert dann, weil die verspäteten Callbacks die Linie verbiegen:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"callbacks held up by a busy host do not bend the line\"\n\n**Frage:** Warum darf `e2_`, die geschätzte Periodendauer, höchstens um 0,5 % vom Nennwert abweichen?\n\n*Handbuch: Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitt „Das Zeitfilter in der Praxis“.*"
+      "description": "*Antwort zu 2:* Zwei Pakete lägen im Ring direkt hintereinander, obwohl zwischen ihnen 5 ms fehlen, und alles danach stünde 5 ms zu früh. Mit der Lücke in der Nummer füllt der Empfänger die 5 ms mit Stille, und die Zeitachse stimmt weiter.\n\n---\n\n**Worauf achten**\n- Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.\n- Kommt ein Callback mehr als 20 ms zu spät, war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.\n- Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`, ebenso Callbacks, die mehr als 20 ms zu früh kommen: Dann liegt die Linie selbst falsch.\n- Gemessen wird die **vergangene Zeit**, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal, und der Abstand schrumpft sofort.\n\n**Ausprobieren:** Setze `kLateSeconds` auf `1.0`. Dieser Test scheitert dann, weil verspätete Callbacks voll zählen und die Linie verbiegen:\n\n>> cmake --build --preset conan-release --target vergil_tests && ./build/build/Release/tests/vergil_tests \"late callbacks at any time of the start do not bend the line\"\n\n**Frage:** Warum darf `e2_`, die geschätzte Periodendauer, höchstens um 0,5 % vom Nennwert abweichen?\n\n*Handbuch: Kapitel 2 „Grundlagen“, Abschnitt „Zittern und Glätten: das Zeitfilter“; Kapitel 6, Abschnitte „Das Zeitfilter in der Praxis“ und „Verspätete Callbacks“.*"
+    },
+    {
+      "file": "include/time_filter.h",
+      "line": 127,
+      "pattern": "double count\\(double t\\) noexcept \\{",
+      "title": "3b · Was ein verspäteter Callback zählt",
+      "description": "Ein beschäftigter Rechner ruft Callbacks zu spät auf, aber nie zu früh. Deshalb zählt von einer Verspätung höchstens eine halbe Millisekunde (`kLateSeconds`), von einem zu frühen Callback dagegen der ganze Fehler.\n\nZwei Ausnahmen stecken in dieser Funktion:\n- Was zuletzt **alle** Callbacks gemeinsam zu spät waren (`least_`), zählt ganz. Dann hat die Soundkarte ein wenig Ton verloren.\n- Callbacks desselben Augenblicks zählen als einer, mit ihrem Mittelwert. Manche Geräte verlangen mehr als einen Block auf einmal."
     },
     {
       "file": "sender/sender.cpp",
       "line": 119,
       "pattern": "s\\.timeFilter\\.update\\(t\\);",
-      "title": "3b · So benutzt der Sender das Filter",
+      "title": "3c · So benutzt der Sender das Filter",
       "description": "Jeder Callback gibt dem Filter seine Uhrzeit und bekommt den geglätteten Zeitpunkt zurück.\n\nMeldet das Filter verlorene Frames, beginnt der Sender eine neue Session. Die Empfänger sehen das am Kopf des nächsten Pakets und richten sich neu aus."
     },
     {
