@@ -162,7 +162,6 @@ On a single host, local time and master time are the same, so the script can sep
 | [`dll/`](dll) | Experiment that applies the DLL time filter to a playback device's callbacks |
 | [`clocksync-demo/`](clocksync-demo) | Runs clock sync on its own, as master or slave |
 | [`netint-demo/`](netint-demo) | Lists interfaces and opens a multicast sender and receiver |
-| [`docs/`](docs) | Background papers |
 
 ## Development
 
