@@ -42,7 +42,7 @@ struct alignas(128) PlaybackStats {
     static constexpr std::int64_t kHeadroomUnknown = std::numeric_limits<std::int64_t>::min();
 
     std::atomic<std::uint64_t> underrunFrames{0};   // output frames played as silence after running dry
-    std::atomic<std::uint64_t> trimmedFrames{0};    // discarded at a start, being past due
+    std::atomic<std::uint64_t> trimmedFrames{0};    // discarded at a start: past due, or left of an old timeline
     std::atomic<std::uint64_t> lateFrames{0};       // discarded because they arrived after they were due
     std::atomic<std::uint64_t> realigns{0};         // starts over because the error grew too large
     std::atomic<std::uint64_t> clockSteps{0};       // starts over because the clock mapping was re-seeded

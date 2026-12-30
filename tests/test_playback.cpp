@@ -88,6 +88,13 @@ struct Rig {
         }
     }
 
+    // A new session, whose sequence numbers and packets start anew.
+    void restartSender(double pause) {
+        ++session;
+        seq = 5000;
+        nextPacket += pause;
+    }
+
     // Sound that was heard at another time than its own, in seconds.
     [[nodiscard]] double misplaced() const {
         return kPeriod * static_cast<double>(std::count_if(heard.begin(), heard.end(), [](const Block& block) {
@@ -202,4 +209,17 @@ TEST_CASE("callbacks held up by a busy host play what they would have played", "
     rig.run(4.0);
     REQUIRE(rig.misplaced() == 0.0);
     REQUIRE(rig.settledAt() < kWarmup + 0.1 + 0.02);
+}
+
+TEST_CASE("what is left of an old stream is not played by the new one's times", "[playback]") {
+    const double latency = GENERATE(0.1, 0.3, 0.55);
+    CAPTURE(latency);
+    Rig rig{latency};
+    rig.run(2.0);
+    rig.restartSender(0.02);
+    rig.run(4.0);
+    REQUIRE(rig.misplaced() == 0.0);
+    // The new session is accepted once the old one has been silent for a while.
+    const double accepted = 2.0 + std::chrono::duration<double>(StreamAssembler::kSessionHold).count();
+    REQUIRE(rig.settledAt() < accepted + latency + 0.02);
 }
