@@ -3,6 +3,13 @@
 
 #include <miniaudio.h>
 
+#include <optional>
+#include <ostream>
+#include <string>
+#include <vector>
+
+#include "device_select.h"
+
 class AudioContext {
 public:
     AudioContext() = default;
@@ -11,11 +18,15 @@ public:
     AudioContext(const AudioContext&) = delete;
     AudioContext& operator=(const AudioContext&) = delete;
 
-    bool init() {
+    // With `silent`, there is only a pretend device in each direction, which
+    // keeps time, captures silence and plays nothing: for tests without
+    // hardware. miniaudio also falls back to it on hosts without any audio.
+    bool init(bool silent = false) {
         if (initialised_) {
             return false;
         }
-        if (ma_context_init(nullptr, 0, nullptr, &context_) != MA_SUCCESS) {
+        constexpr ma_backend kSilent[] = {ma_backend_null};
+        if (ma_context_init(silent ? kSilent : nullptr, silent ? 1 : 0, nullptr, &context_) != MA_SUCCESS) {
             return false;
         }
         initialised_ = true;
@@ -47,11 +58,71 @@ public:
         return captureInfos_[index];
     }
 
+    // The device to use: the one with this index or name, or the default one if
+    // neither is given. Explains on `err` why there is none.
+    std::optional<ma_uint32> selectPlayback(std::optional<ma_uint32> index, const std::string& name, std::ostream& err) const {
+        return select(playbackInfos_, playbackCount_, index, name, "output", err);
+    }
+
+    std::optional<ma_uint32> selectCapture(std::optional<ma_uint32> index, const std::string& name, std::ostream& err) const {
+        return select(captureInfos_, captureCount_, index, name, "input", err);
+    }
+
+    void printPlayback(std::ostream& out) const { print(playbackInfos_, playbackCount_, out); }
+    void printCapture(std::ostream& out) const { print(captureInfos_, captureCount_, out); }
+
     ma_context* handle() {
         return &context_;
     }
 
 private:
+    static void print(const ma_device_info* infos, ma_uint32 count, std::ostream& out) {
+        for (ma_uint32 i = 0; i < count; ++i) {
+            out << i << " - " << infos[i].name << (infos[i].isDefault ? " (default)" : "") << "\n";
+        }
+    }
+
+    static std::optional<ma_uint32> select(const ma_device_info* infos, ma_uint32 count, std::optional<ma_uint32> index,
+                                           const std::string& name, const char* kind, std::ostream& err) {
+        if (count == 0) {
+            err << "No audio " << kind << " devices available\n";
+            return std::nullopt;
+        }
+        if (index) {
+            if (*index < count) {
+                return index;
+            }
+            err << "No audio " << kind << " device with index " << *index << "\n";
+            return std::nullopt;
+        }
+        if (!name.empty()) {
+            const std::vector<std::string> names = namesOf(infos, count);
+            const DeviceMatch match = matchDevice(names, name);
+            if (match.index) {
+                return static_cast<ma_uint32>(*match.index);
+            }
+            err << (match.ambiguous ? "More than one audio " : "No audio ") << kind << " device matches \"" << name
+                << "\"; there are:\n";
+            print(infos, count, err);
+            return std::nullopt;
+        }
+        for (ma_uint32 i = 0; i < count; ++i) {
+            if (infos[i].isDefault) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    static std::vector<std::string> namesOf(const ma_device_info* infos, ma_uint32 count) {
+        std::vector<std::string> names;
+        names.reserve(count);
+        for (ma_uint32 i = 0; i < count; ++i) {
+            names.emplace_back(infos[i].name);
+        }
+        return names;
+    }
+
     void uninit() {
         if (!initialised_) {
             return;
