@@ -152,6 +152,7 @@ void PlaybackSession::printStats() const {
     std::cerr << "discontinuities " << stats_.discontinuities
               << ", lost packets " << stats_.lostPackets
               << ", lost frames " << stats_.lostFrames
+              << ", recovered packets " << stats_.recoveredPackets
               << ", reordered " << stats_.reordered
               << ", late packets " << stats_.latePackets
               << ", duplicates " << stats_.duplicates
