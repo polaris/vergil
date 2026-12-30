@@ -68,17 +68,27 @@ Entscheidend ist, dass jede Richtung ihr *eigenes* Sieb hat. Eine Messung mit ei
 
 Auch verworfene Messungen gehen in das Fenster ein. Täten sie es nicht, würde nach einem dauerhaften Anstieg der Laufzeit jede Messung verworfen, für immer.
 
+=== Was die Laufzeit erklärt, zählt nicht <kap-uhren-zweifel>
+
+Das Sieb arbeitet erst ab 16 Messungen, also nach zwei Sekunden. Gerade davor folgt der Servo aber am schnellsten. Auf einem ausgelasteten Rechner konnten aufgehaltene Messungen die Gerade deshalb um bis zu 57 ms verbiegen.
+
+Dabei verrät jede Messung selbst, wie weit ihr zu trauen ist. Dauert ein Weg um $d$ länger, wird die Laufzeit um $d\/2$ zu lang gemessen, und der Offset liegt um $d\/2$ daneben. Werden beide Wege aufgehalten, heben sich die Fehler im Offset teilweise auf, in der Laufzeit nie. Ein Offset ist also höchstens um so viel falsch, wie seine Laufzeit über der kürzesten im Fenster liegt. Bis dahin sagt eine Abweichung nichts über die Uhren. Nur was darüber hinausgeht, zählt:
+
+#auszug("clocksync/servo.cpp", "    const double predicted = localToMaster(localSeconds, *current_);", bis: "    const double e = std::copysign(", markiert: ("const double doubt",))
+
+Verloren geht dadurch nichts. Laufen die Uhren wirklich auseinander, wächst die Abweichung weiter, bis keine Laufzeit sie mehr erklärt.
+
 === Die Regelung
 
-Was das Sieb passiert, speist einen PI-Regler. Er vergleicht die Messung mit der Vorhersage der Geraden und zieht Punkt und Steigung ein Stück nach:
+Was übrig bleibt, speist einen PI-Regler. Er zieht Punkt und Steigung der Geraden ein Stück nach:
 
-#auszug("clocksync/servo.cpp", "    const double elapsed = localSeconds - acquireStart_;", bis: "    const double e = masterSeconds - predicted;", markiert: ("const double bw",))
+#auszug("clocksync/servo.cpp", "    const double T = localSeconds - corrected_;", bis: "    current_->skew     += gainI * e;", markiert: ("const double bw", "current_->masterRef = predicted + gainP * e;", "current_->skew     += gainI * e;"))
 
-Die Bandbreite fällt mit der Zeit von 0,5 Hz auf 0,05 Hz. Am Anfang lernt der Servo schnell, später zählt eine einzelne Messung kaum noch.
+Die Bandbreite fällt mit der Zeit von 0,5 Hz auf 0,05 Hz. Am Anfang lernt der Servo schnell, später zählt eine einzelne Messung kaum noch. `T` ist die Zeit seit der letzten Messung, die etwas beigetragen hat. Messungen ohne Aussage verbrauchen sie nicht, und die nächste brauchbare zählt entsprechend mehr.
 
 === Sprünge
 
-Springt die Uhr des Masters, etwa weil sein Rechner neu gestartet wurde oder ein anderer Sender übernimmt, liegen alle Messungen weit daneben. Fünf Fehler über 1 ms in Folge gelten als Sprung. Der Servo wirft seine Schätzung weg und beginnt von vorn. Jede neue Schätzung bekommt eine neue Nummer, die `generation`. Wer die Abbildung benutzt, erkennt daran, dass zwischen zwei Werten ein Sprung liegen kann, und richtet sich neu aus, statt ihm hinterherzuregeln (@kap-wiedergabe).
+Springt die Uhr des Masters, etwa weil sein Rechner neu gestartet wurde oder ein anderer Sender übernimmt, liegen alle Messungen weit daneben. Als Sprung gilt, wenn fünf Messungen in Folge um mehr als 1 ms danebenliegen, ohne dass ihre Laufzeit das erklärt. Der Servo wirft seine Schätzung weg und beginnt von vorn. Jede neue Schätzung bekommt eine neue Nummer, die `generation`. Wer die Abbildung benutzt, erkennt daran, dass zwischen zwei Werten ein Sprung liegen kann, und richtet sich neu aus, statt ihm hinterherzuregeln (@kap-wiedergabe).
 
 == Zustände <kap-uhren-zustaende>
 
@@ -134,4 +144,5 @@ Der Uhren-Thread schreibt die Abbildung, der Audiothread liest sie bei jedem Cal
   [Warum hat jede Richtung ihr eigenes Sieb?],
   [Was bedeutet `Holdover`, und warum spielt der Empfänger dabei weiter?],
   [Warum werden Kernel-Zeitstempel nicht einfach geglaubt?],
+  [Eine Messung liegt 3 ms neben der Vorhersage. Ihre Laufzeit war 4 ms länger als die kürzeste im Fenster. Was macht der Servo damit?],
 )

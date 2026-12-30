@@ -12,10 +12,11 @@ void Servo::reset() {
     current_.reset();
     state_ = State{};
     acquireStart_ = 0.0;
+    corrected_ = 0.0;
     seedCount_ = 0;
     legA_.reset();
     legB_.reset();
-    pathDelay_  = std::chrono::nanoseconds{0};
+    delay_.reset();
     gateThreshold_ = std::chrono::nanoseconds::max();
     accepted_ = 0;
     rejected_ = 0;
@@ -48,15 +49,14 @@ void Servo::Window::reset() {
 
 void Servo::addSample(double localSeconds, double masterSeconds,
                       std::chrono::nanoseconds a, std::chrono::nanoseconds b) {
-    const auto delay = (a + b) / 2;   // seeding and reporting still use the mean
+    const auto delay = (a + b) / 2;
     legA_.add(a);
     legB_.add(b);
+    delay_.add(delay);
     // 1. window first: the gate below depends on it. Rejected samples still
     //    inform the window, otherwise a period of high delay would never be
     //    reflected in the threshold and the gate would reject everything.
-    // Keep pathDelay()/gateThreshold() meaningful for Stats and for sizing the
-    // audio buffer by combining the two legs.
-    pathDelay_     = (legA_.floor() + legB_.floor()) / 2;
+    // Keep gateThreshold() meaningful for Stats by combining the two legs.
     gateThreshold_ = (legA_.threshold() == std::chrono::nanoseconds::max() ||
                       legB_.threshold() == std::chrono::nanoseconds::max())
                    ? std::chrono::nanoseconds::max()
@@ -70,6 +70,7 @@ void Servo::addSample(double localSeconds, double masterSeconds,
             [](const Seed& x, const Seed& y) { return x.delay < y.delay; });
         current_ = ClockMapping{.localRef = best.L, .masterRef = best.M, .skew = 0.0, .generation = ++generations_};
         acquireStart_ = localSeconds;
+        corrected_    = best.L;
         state_.value  = State::Acquiring;
         return;
     }
@@ -84,12 +85,28 @@ void Servo::addSample(double localSeconds, double masterSeconds,
         return;
     }
 
-    const double T = localSeconds - current_->localRef;
-    if (T < 0.01) {
+    if (localSeconds - current_->localRef < 0.01) {
         ++tooSoon_;
         return;
     }
 
+    // Time lost on the way, beyond what the quickest exchange of the window
+    // took, shifts a sample by up to half of it. So an error within that says
+    // nothing about the clocks, and only the rest of it counts.
+    const double predicted = localToMaster(localSeconds, *current_);
+    const double error = masterSeconds - predicted;
+    const double doubt = std::chrono::duration<double>(delay - delay_.floor()).count();
+    const double e = std::copysign(std::max(std::abs(error) - doubt, 0.0), error);
+
+    if (std::abs(e) > 1e-3) {
+        if (++consecutiveLarge_ >= 5) { reset(); return; }
+    } else {
+        consecutiveLarge_ = 0;
+    }
+
+    // The time since the mapping was last corrected: samples that said nothing
+    // do not use it up.
+    const double T = localSeconds - corrected_;
     const double elapsed = localSeconds - acquireStart_;
     const double bw = lockBw_ + (acquireBw_ - lockBw_) * std::exp(-elapsed / 2.0);
     const double w_n = 2.0 * std::numbers::pi * bw;
@@ -98,18 +115,10 @@ void Servo::addSample(double localSeconds, double masterSeconds,
     const double gainP = std::numbers::sqrt2 * w;   // proportional
     const double gainI = w * w / T;                 // integral, per second
 
-    const double predicted = localToMaster(localSeconds, *current_);
-    const double e = masterSeconds - predicted;
-
-    if (std::abs(e) > 1e-3) {
-        if (++consecutiveLarge_ >= 5) { reset(); return; }
-    } else {
-        consecutiveLarge_ = 0;
-    }
-
     current_->localRef  = localSeconds;
     current_->masterRef = predicted + gainP * e;
     current_->skew     += gainI * e;
+    if (e != 0.0) corrected_ = localSeconds;
 
     ++accepted_;
     if (state_.value == State::Acquiring &&
@@ -127,7 +136,7 @@ State Servo::state() const {
 }
 
 
-std::chrono::nanoseconds Servo::pathDelay() const { return pathDelay_; }
+std::chrono::nanoseconds Servo::pathDelay() const { return delay_.floor(); }
 std::chrono::nanoseconds Servo::gateThreshold() const { return gateThreshold_; }
 bool Servo::gateActive() const { return legA_.active() && legB_.active(); }
 std::chrono::nanoseconds Servo::floorA() const { return legA_.floor(); }

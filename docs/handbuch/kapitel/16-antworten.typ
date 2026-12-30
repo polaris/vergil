@@ -97,6 +97,9 @@ Seit über zwei Sekunden kam keine Messung. Die letzte Abbildung gilt weiter, we
 #fa(5)[Warum werden Kernel-Zeitstempel nicht einfach geglaubt?][
 Sie stammen oft von einer anderen Uhr mit anderem Nullpunkt, manchmal auch anderer Geschwindigkeit. Abstand und Tempo müssen erst gemessen werden.
 ]
+#fa(6)[Eine Messung liegt 3 ms neben der Vorhersage. Ihre Laufzeit war 4 ms länger als die kürzeste im Fenster. Was macht der Servo damit?][
+Er lässt die Gerade, wie sie ist. Die längere Laufzeit kann bis zu 4 ms Abweichung erklären. Die 3 ms sagen also nichts über die Uhren.
+]
 
 == Zu Kapitel 6: Der Sender <antworten-6>
 
