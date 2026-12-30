@@ -33,7 +33,7 @@ struct Options {
     bool enumInterfaces = false;
     std::optional<ma_uint32> deviceIndex;
     std::string deviceName;
-    bool silentAudio = false;
+    SilentAudio silentAudio;
     unsigned int periodSizeInFrames = streaming::kPeriodSizeInFrames;
     // From the start of a callback to its sound leaving the speaker. Differs per
     // device, driver and buffer setting, and miniaudio does not report it
@@ -59,8 +59,11 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
     app.add_option("--outputDevice", opts.deviceName,
                    "Name of the audio output device, or an unambiguous part of it; the default device if neither is given")
         ->excludes(index);
-    app.add_flag("--silentAudio", opts.silentAudio,
+    app.add_flag("--silentAudio", opts.silentAudio.enabled,
                  "Use a pretend device without any hardware behind it, for tests");
+    app.add_option("--silentAudioDrift", opts.silentAudio.driftPpm,
+                   "How fast the pretend device's clock runs, in ppm")
+        ->check(CLI::Range(-1000.0, 1000.0));
     app.add_option("-f,--periodSizeInFrames", opts.periodSizeInFrames, "Period size in frames")
         ->check(CLI::PositiveNumber);
     app.add_option("--outputLatency", opts.outputLatencyMs,
