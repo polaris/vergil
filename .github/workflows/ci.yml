@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, preset: conan-release }
+          - { os: macos-latest, preset: conan-release }
+          # Conan names the preset differently for Visual Studio, which decides
+          # on Release or Debug only when it builds.
+          - { os: windows-latest, preset: conan-default }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ matrix.os }}-${{ hashFiles('conanfile.txt') }}
+      - name: Install dependencies
+        run: |
+          pip install "conan>=2.7,<3"
+          conan profile detect --force
+          conan install . --output-folder=build --build=missing -s build_type=Release -s compiler.cppstd=20
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset conan-release --parallel
+      - name: Test
+        run: ctest --preset conan-release --output-on-failure
+      - name: Check the systemd units
+        if: runner.os == 'Linux'
+        run: |
+          sudo cmake --install build/build/Release
+          systemd-analyze verify /etc/systemd/system/vergil-*.service
+
+  # The timing of a shared runner is too rough for tools/smoke_test.py, but
+  # data races show up all the same.
+  thread-sanitizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-ubuntu-latest-${{ hashFiles('conanfile.txt') }}
+      - name: Install dependencies
+        run: |
+          pip install "conan>=2.7,<3"
+          conan profile detect --force
+          conan install . --output-folder=build --build=missing -s build_type=Release -s compiler.cppstd=20
+      - name: Configure
+        run: cmake --preset conan-release -DVERGIL_SANITIZE_THREAD=ON
+      - name: Build
+        run: cmake --build --preset conan-release --parallel
+      - name: Test
+        run: |
+          sudo sysctl vm.mmap_rnd_bits=28     # ThreadSanitizer cannot cope with more
+          ctest --preset conan-release --output-on-failure
