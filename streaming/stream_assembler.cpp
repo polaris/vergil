@@ -328,8 +328,10 @@ void StreamAssembler::trackTiming(Clock::time_point arrival, const AudioPacketHe
             ++stats_.frameCountChanges;
         }
         framesPerPacket_ = header.frames;
+        // A busy network may hold up all packets alike for a while. That is no
+        // news about the sender's clock, so wait longer than with a device.
         filter_.configure(streaming::kBandwidth, header.frames, config_.format.sampleRate,
-                          streaming::kStartBandwidth, streaming::kStartSeconds);
+                          streaming::kStartBandwidth, streaming::kStartSeconds, TimeFilter::kLostSeconds);
         lostTrack();
     }
     if (!filter_.ready()) {

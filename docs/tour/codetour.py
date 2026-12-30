@@ -107,8 +107,8 @@ Vergil bittet den Audiotreiber um 240 Frames je Aufruf. Bei 48 kHz läuft diese 
 **Worauf achten**
 - Das Filter vergleicht jeden Callback mit seiner eigenen Vorhersage `t1_`. Vom Fehler übernimmt es nur einen kleinen Teil: `b_` verschiebt den nächsten Zeitpunkt, `c_` die geschätzte Periodendauer.
 - Liegt ein Callback mehr als 20 ms daneben, war der Rechner beschäftigt. Über die Soundkarte sagt das nichts, also folgt das Filter dem Wert nicht.
-- Bleiben die Callbacks eine Viertelsekunde lang daneben, sind wirklich Frames verloren gegangen. Das meldet `lost()`.
-- Gemessen wird die **vergangene Zeit**, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal.
+- Bleibt der Abstand zur Linie 50 ms lang etwa gleich, sind wirklich Frames verloren gegangen. Das meldet `lost()`.
+- Gemessen wird die **vergangene Zeit**, nicht die Zahl der Callbacks. Nach einer Stockung laufen nämlich alle aufgestauten auf einmal, und der Abstand schrumpft sofort.
 
 **Ausprobieren:** Setze `kOutlierSeconds` auf `10.0`. Dieser Test scheitert dann, weil die verspäteten Callbacks die Linie verbiegen:
 

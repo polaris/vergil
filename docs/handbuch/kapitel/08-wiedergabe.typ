@@ -106,7 +106,7 @@ Die Lautstärke kommt ganz zum Schluss. `Gain` bildet Prozent auf einen Faktor a
     [Ring leer], [Stille, neu ausrichten], [`underrun frames`],
     [mehr als 5 ms daneben], [neu ausrichten], [`realigns`],
     [Uhrenabbildung gesprungen], [neu ausrichten], [`clock steps`],
-    [Soundkarte hat Ton verloren], [Zeitfilter neu beginnen; der Rest folgt von selbst], [`realigns`],
+    [Soundkarte hat Ton verloren], [Zeitfilter nach 50 ms neu beginnen; der Rest folgt von selbst], [`realigns`],
     [neue Session oder übergelaufener Ring], [Reste der alten Zeitachse wegwerfen, neu ausrichten], [`trimmed frames`],
   ),
   caption: [Störungen der Wiedergabe. Alle führen in denselben Zustand `Waiting`, einen zweiten Weg gibt es nicht.],

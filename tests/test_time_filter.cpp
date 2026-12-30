@@ -171,10 +171,41 @@ TEST_CASE("a filter whose callbacks stay elsewhere is lost, until it is reset", 
     }
     for (int i = 101; !filter.lost(); ++i) {
         filter.update(i * kNominalPeriod + kGap);
-        REQUIRE(++updates <= 26);       // kLostSeconds
+        REQUIRE(++updates <= 7);        // kSteadySeconds, and one for rounding
     }
     filter.reset(200 * kNominalPeriod + kGap);
     REQUIRE_FALSE(filter.lost());
     filter.update(201 * kNominalPeriod + kGap);
     REQUIRE(filter.error() == Approx(0.0).margin(1e-9));
+}
+
+TEST_CASE("callbacks that stay elsewhere without keeping their distance are lost too", "[time_filter]") {
+    constexpr double kGap = 0.1;
+    TimeFilter filter = makeFilter(0.0);
+    for (int i = 1; i <= 100; ++i) {
+        filter.update(i * kNominalPeriod);
+    }
+    int updates = 0;
+    for (int i = 101; !filter.lost(); ++i) {
+        filter.update(i * kNominalPeriod + kGap + (i % 2 == 0 ? 0.015 : -0.015));
+        REQUIRE(++updates <= 28);       // kLostSeconds
+    }
+    REQUIRE(updates >= 24);
+}
+
+TEST_CASE("a stall that is interrupted is still a stall", "[time_filter]") {
+    // Held up for 300 ms, one callback runs, then the host is busy for another
+    // 60 ms before the rest catches up.
+    constexpr double kPeriod = 240 / kNominalRate;
+    TimeFilter filter;
+    filter.configure(0.05, 240, kNominalRate, 1.0, 4.0);
+    filter.reset(0.0);
+    for (int i = 1; i <= 2000; ++i) {
+        const double due = i * kPeriod;
+        const bool first = i == 201;                    // due at 1.005 s
+        const bool held = i > 201 && due < 1.36;
+        filter.update(first ? 1.3 : held ? 1.36 : due);
+        REQUIRE_FALSE(filter.lost());
+        REQUIRE(filter.time() == Approx(due).margin(3e-3));
+    }
 }
