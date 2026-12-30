@@ -100,6 +100,11 @@ public:
         return device_.playback.internalSampleRate;
     }
 
+    // Frames per callback the backend settled on, whatever Config asked for.
+    ma_uint32 internalPeriodSize() const {
+        return device_.playback.internalPeriodSizeInFrames;
+    }
+
     ma_uint32 channels() const {
         return device_.playback.channels;
     }
