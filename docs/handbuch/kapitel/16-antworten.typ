@@ -238,8 +238,8 @@ Es fehlen ungleiche Laufzeiten im Netz, echte Soundkarten und die Unsicherheit d
 #fa(1)[Was haben F3 und F7 gemeinsam?][
 Beide zählten Ereignisse, wo Zeit gemeint war. Wenn nach einer Pause alles auf einmal kommt, führt das in die Irre.
 ]
-#fa(2)[Warum steht in der Liste ein Fund, der offen ist?][
-Damit niemand ihn für neu oder für erledigt hält. Eine Liste nur mit gelösten Fällen wäre keine ehrliche Bestandsaufnahme.
+#fa(2)[Warum stehen in der Liste auch Funde, die nicht behoben sind?][
+Damit niemand sie für neu oder für erledigt hält. Eine Liste nur mit gelösten Fällen wäre keine ehrliche Bestandsaufnahme.
 ]
 #fa(3)[Wie ließe sich entscheiden, ob ein fehlgeschlagener Smoke-Test am Rechner liegt oder am Programm?][
 Eine Fassung, die nachweislich in Ordnung war, gleichzeitig laufen lassen und unabhängig von Vergil messen, wie pünktlich der Rechner Threads weckt.

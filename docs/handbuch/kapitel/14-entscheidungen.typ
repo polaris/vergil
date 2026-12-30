@@ -54,10 +54,11 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
     [F9], [Ein falsch geschriebener Name in der Konfigurationsdatei wurde stillschweigend übergangen.], [Als Fehler behandeln (E16).], [behoben],
     [F10], [`ClockSync::state()` meldete nie, dass die Messungen ausbleiben.], [Zustand `Holdover` mit Dauer.], [behoben],
     [F11], [Auf einem stark belasteten Rechner scheitert der Smoke-Test.], [Ursache ist der Rechner; der Test warnt bei Last.], [dokumentiert],
-    [F12], [Unter PulseAudio gingen beim Start Pakete verloren, solange das Gerät noch keine Callbacks lieferte.], [Noch nicht untersucht.], [offen],
+    [F12], [Unter PulseAudio gingen beim Start Pakete verloren. Das virtuelle Ausgabegerät (`module-null-sink`) holt nach dem ersten Callback bis zu zwei Sekunden lang nichts ab.], [Eigenart des Geräts: Der Ring läuft über, danach setzt der Empfänger wieder ein. Zwei eigene Fehler kamen dabei ans Licht, F14 und F15.], [geklärt],
     [F13], [Unter Windows machte ein Makro aus `windows.h` ein `std::max` unbrauchbar, und das Projekt ließ sich nicht bauen.], [`NOMINMAX` für das ganze Projekt. Die CI hat es gefunden.], [behoben],
     [F14], [Startete der Sender neu oder lief der Ring über, spielte der Empfänger Reste des alten Stroms nach der neuen Zeitachse.], [Wegwerfen, was vor der neuen Zeitachse liegt.], [behoben],
     [F15], [Verlor die Soundkarte Ton, galt das 250 ms lang als Schluckauf. So lange spielte der Empfänger zur falschen Zeit.], [Auf den Abstand achten: Bleibt er 50 ms lang gleich, war es kein Schluckauf.], [behoben],
+    [F16], [Ist der Rechner in den ersten Sekunden stark ausgelastet, kann ein Empfänger einige Sekunden lang 5 bis 30 ms danebenliegen.], [Noch keine. Uhrenservo und Zeitfilter regeln am Anfang schnell und folgen dabei auch verspäteten Ereignissen.], [offen],
   ),
   caption: [Funde während der Entwicklung.],
 ) <tab-funde>
@@ -70,10 +71,12 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
 
 *Erst die Messung in Ordnung bringen.* Mit dem stummen Gerät von miniaudio (F4) schwankten die Ergebnisse stärker als jeder Effekt, der zu messen war. Erst die gleichmäßige Attrappe machte den Unterschied zwischen 50 µs und 3 ms sichtbar.
 
+*Auch ein fremder Fehler lohnt die Suche.* F12 sah nach einer Eigenart von PulseAudio aus, und das ist es auch. Die Suche danach führte aber zu F14 und F15. Beide haben mit PulseAudio nichts zu tun: F14 zeigte sich auch bei einem Neustart des Senders mit großer Latenz, F15 bei jeder Lücke der Soundkarte.
+
 *Einem fehlgeschlagenen Test nicht vorschnell eine Ursache geben.* Als der Smoke-Test scheiterte (F11), lag der Verdacht „Last“ nahe. Belegt war er erst, als alte und neue Fassung nebeneinander liefen und ein Messprogramm *ohne* Vergil auf demselben Rechner Verzögerungen bis 306 ms zeigte. Beide Fassungen scheiterten, und beide bestanden, sobald die Last weg war.
 
 #fragen(
   [Was haben F3 und F7 gemeinsam?],
-  [Warum steht in der Liste ein Fund, der offen ist?],
+  [Warum stehen in der Liste auch Funde, die nicht behoben sind?],
   [Wie ließe sich entscheiden, ob ein fehlgeschlagener Smoke-Test am Rechner liegt oder am Programm?],
 )
