@@ -2,6 +2,7 @@
 #include "byte_order.h"
 
 #include <chrono>
+#include <cmath>
 #include <iostream>
 
 #if defined(_WIN32)
@@ -134,7 +135,10 @@ void ClockSync::updateMapping(const ClockMapping& mapping) {
 }
 
 [[nodiscard]] State ClockSync::state() const noexcept {
-    return State{};
+    // Two separate atomics: a reader may pair a new state with the previous
+    // sample time, which is a fraction of a second off at most.
+    const double last = statLastSample_.load(std::memory_order_relaxed);
+    return withHoldover(statState_.load(std::memory_order_relaxed), toSeconds(sinceEpoch(Clock::now())) - last);
 }
 
 void ClockSync::reportStampMode() {
@@ -173,6 +177,7 @@ void ClockSync::publishStats() {
     statRejected_.store(servo_.rejected(), std::memory_order_relaxed);
     statTooSoon_.store(servo_.tooSoon(), std::memory_order_relaxed);
     statKernelStamps_.store(receiver_.kernelTimestamps(), std::memory_order_relaxed);
+    statState_.store(servo_.state().value, std::memory_order_relaxed);
 }
 
 [[nodiscard]] Stats ClockSync::stats() const noexcept {
@@ -194,10 +199,15 @@ void ClockSync::publishStats() {
     s.noSync          = noSync_.load(std::memory_order_relaxed);
     s.staleSync       = staleSync_.load(std::memory_order_relaxed);
 
-    // Cheap quality proxy until the Kalman filter supplies a covariance:
-    // 1 when locked, decaying as the mapping ages.
-    s.quality = (state().value == State::Locked) ? 1.0
-              : (state().value == State::Acquiring) ? 0.5 : 0.0;
+    // Cheap quality proxy until the Kalman filter supplies a covariance.
+    // In holdover the error grows with the unknown change in skew; a minute is
+    // about how long a quartz stays within some tens of microseconds.
+    switch (const State now = state(); now.value) {
+        case State::Unsynced:  s.quality = 0.0; break;
+        case State::Acquiring: s.quality = 0.5; break;
+        case State::Locked:    s.quality = 1.0; break;
+        case State::Holdover:  s.quality = std::exp(-now.holdoverAge / 60.0); break;
+    }
     return s;
 }
 
@@ -272,6 +282,7 @@ void ClockSync::handleReceive(std::size_t n, Clock::time_point t) {
             const auto L = (pending_.t3 + lastSync_.t2) / 2;
             const auto M = L - offset;
             servo_.addSample(toSeconds(L), toSeconds(M), a, b);
+            statLastSample_.store(toSeconds(sinceEpoch(t)), std::memory_order_relaxed);
 
             const auto mapping = servo_.mapping();
 
