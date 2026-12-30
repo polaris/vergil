@@ -40,8 +40,11 @@ public:
 
     // Packets remembered, a power of two: 320 ms of 240-frame packets at 48 kHz.
     static constexpr std::uint32_t kWindow = 64;
-    // How many packets may overtake a missing one before it counts as lost.
-    static constexpr std::uint32_t kReorderPatience = 4;
+    // A missing packet counts as lost once this many have overtaken it and
+    // this much time has passed. Both, because packets may arrive in bursts:
+    // then ten can overtake one within a millisecond.
+    static constexpr std::uint32_t kReorderPackets = 4;
+    static constexpr auto kReorderTime = std::chrono::milliseconds(20);
     // The first packets come in a burst, out of the socket's buffer.
     static constexpr int kWarmupPackets = 10;
     // A second sender on the group is ignored for as long as the first one is
@@ -66,6 +69,7 @@ private:
         std::uint32_t frames = 0;
         std::uint64_t t = 0;
         std::size_t bytes = 0;
+        Clock::time_point arrival{};
     };
 
     [[nodiscard]] bool acceptSession(const streaming::AudioPacketHeader& header, Clock::time_point arrival);
@@ -75,10 +79,11 @@ private:
     [[nodiscard]] Held& slot(std::uint32_t seq) noexcept { return held_[seq % kWindow]; }
     [[nodiscard]] bool has(std::uint32_t seq) noexcept;
     [[nodiscard]] std::uint8_t* payloadOf(std::uint32_t seq) noexcept;
-    void hold(const streaming::AudioPacketHeader& header, std::span<const std::uint8_t> payload);
+    void hold(const streaming::AudioPacketHeader& header, std::span<const std::uint8_t> payload,
+              Clock::time_point arrival);
 
-    void release();
-    [[nodiscard]] bool outOfPatience() const noexcept;
+    void release(Clock::time_point now);
+    [[nodiscard]] bool outOfPatience(Clock::time_point now) noexcept;
     void deliver(const Held& packet);
     void conceal();
 

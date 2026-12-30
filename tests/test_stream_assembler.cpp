@@ -151,24 +151,36 @@ TEST_CASE("duplicates are dropped, delivered or still held", "[assembler]") {
 
 TEST_CASE("a missing packet becomes silence once patience runs out", "[assembler]") {
     Rig rig;
-    rig.send({0, 2, 3, 4});
-    REQUIRE(rig.played() == values({0}));       // still waiting for 1
+    rig.send({0, 2, 3, 4, 5});
+    REQUIRE(rig.played() == values({0}));       // enough have overtaken 1, but only for 15 ms
 
-    rig.send({5});                              // four have overtaken it
-    REQUIRE(rig.played() == values({-1, 2, 3, 4, 5}));
+    rig.send({6});                              // 20 ms
+    REQUIRE(rig.played() == values({-1, 2, 3, 4, 5, 6}));
     REQUIRE(rig.stats.lostPackets == 1);
     REQUIRE(rig.stats.lostFrames == kFrames);
     REQUIRE(rig.stats.discontinuities == 1);
 
     // The silence keeps the positions right, so the timeline runs on.
     const auto reports = rig.drainReports();
-    REQUIRE(reports.size() == 5);
+    REQUIRE(reports.size() == 6);
     REQUIRE(reports[1].k == 2 * kFrames);
     REQUIRE_FALSE(reports[1].restart);
 
-    rig.send({1, 6});                           // turns up after all: too late
+    rig.send({1, 7});                           // turns up after all: too late
     REQUIRE(rig.stats.latePackets == 1);
-    REQUIRE(rig.played() == values({6}));
+    REQUIRE(rig.played() == values({7}));
+}
+
+TEST_CASE("a burst does not exhaust the patience", "[assembler]") {
+    Rig rig;
+    rig.send({0});
+    for (std::uint32_t offset = 2; offset < 14; ++offset) {
+        rig.sendRaw(datagram(kFirst + offset), 100us);
+    }
+    REQUIRE(rig.played() == values({0}));
+    rig.sendRaw(datagram(kFirst + 1), 100us);
+    REQUIRE(rig.played() == values({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}));
+    REQUIRE(rig.stats.lostPackets == 0);
 }
 
 TEST_CASE("a ring about to run dry does not wait", "[assembler]") {
