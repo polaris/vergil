@@ -79,6 +79,7 @@ private:
     double acquireBw_ = kDefaultAcquireBandwidth;
     double lockBw_ = kDefaultLockBandwidth;
     double acquireStart_ = 0.0;
+    double corrected_ = 0.0;     // local time of the last sample that moved the mapping
     std::optional<ClockMapping> current_;
 
     // Delay tracking. A rolling window gives both the path-delay estimate (its
@@ -108,7 +109,7 @@ private:
 
     Window legA_;   // master -> slave
     Window legB_;   // slave  -> master
-    std::chrono::nanoseconds pathDelay_{0};           // window minimum
+    Window delay_;  // half the round trip: free of the clocks' offset, unlike the legs
     std::chrono::nanoseconds gateThreshold_{std::chrono::nanoseconds::max()};
 
 
