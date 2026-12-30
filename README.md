@@ -87,19 +87,19 @@ sender -i 0 -n en0
 ### 3. Start one or more receivers
 
 ```sh
-receiver -o 1 -n en0 -s 48000
+receiver -o 1 -n en0
 ```
 
 The receiver prints a status line with clock-sync quality, buffer fill, and loss and timing counters. Stop either program with Ctrl+C.
 
-> **Note:** The packets carry neither the sample rate nor the channel count. Pass the sender's capture rate to each receiver with `-s` (the sender prints it at start-up), and use devices with the same number of channels on both sides. If the channel counts differ, the receiver counts every packet as a size mismatch.
+The packets carry the stream's sample rate and channel count, so a receiver needs no settings for them. It waits until a stream appears, sets up its device for it, and starts over when the format changes or the stream ends. Sender and receivers must speak the same protocol version; a receiver says so if they do not.
 
 ### Sender options
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `-i, --inputDeviceIndex` | required | Index of the audio input device |
-| `-L, --latency` | `100` | Milliseconds from capture to the receivers' speakers, the same for every receiver. Must stay below about 150 ms, the receiver's buffer. |
+| `-L, --latency` | `100` | Milliseconds from capture to the receivers' speakers, the same for every receiver. Must stay below about 300 ms at 48 kHz, the receiver's buffer. |
 | `-n, --networkInterface` | auto | Network interface to send on. Required if more than one interface qualifies. |
 | `-m, --multicastGroup` | `239.255.0.1` | Multicast group for audio |
 | `-p, --multicastPort` | `12345` | Multicast port for audio |
@@ -111,7 +111,6 @@ The receiver prints a status line with clock-sync quality, buffer fill, and loss
 | Option | Default | Description |
 | --- | --- | --- |
 | `-o, --outputDeviceIndex` | required | Index of the audio output device |
-| `-s, --senderSampleRate` | `48000` | The sender's sample rate |
 | `-f, --periodSizeInFrames` | `240` | Period size in frames |
 | `--outputLatency` | `0` | Milliseconds from the audio callback to the sound leaving the speaker. Measure it per receiver: miniaudio does not report it reliably. |
 | `--log` | none | Writes a CSV row per callback: when it is heard and how far off it plays |
@@ -139,10 +138,10 @@ To see how closely receivers on **one host** play together:
 
 ```sh
 sender   -i 0 --testSignal
-receiver -o 1 -s 48000 --log a.csv
-receiver -o 2 -s 48000 --log b.csv
+receiver -o 1 --log a.csv
+receiver -o 2 --log b.csv
 
-python3 tools/compare_playout.py -s 48000 a.csv b.csv
+python3 tools/compare_playout.py a.csv b.csv
 ```
 
 On a single host, local time and master time are the same, so the script can separate each receiver's clock-sync error from its rate-loop error and report the offset between receivers over time. Output latency does not appear in the logs. To include it, record the speakers and cross-correlate the test signal's noise bursts.

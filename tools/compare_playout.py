@@ -4,17 +4,17 @@
 Each row of a log says when a callback is heard, in local and master time,
 and the rate loop's error. The frame heard has presentation time
 
-    heard_master - error / sender_rate
+    heard_master - error
 
 and on a single host local time is master time, so each receiver's true
 timing error, clock-sync error included, is
 
-    heard_local - (heard_master - error / sender_rate)
+    heard_local - (heard_master - error)
 
 The offset between two receivers is the difference of their true errors at
 the same moment, bar their output latencies, which no log can see.
 
-    compare_playout.py -s 44100 a.csv b.csv [--settle 10]
+    compare_playout.py a.csv b.csv [--settle 10]
 """
 
 import argparse
@@ -38,7 +38,6 @@ def describe(label, values_us):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("logs", nargs="+", help="playout logs, one per receiver")
-    parser.add_argument("-s", "--sender-rate", type=float, required=True, help="the sender's sample rate, Hz")
     parser.add_argument("--settle", type=float, default=10.0,
                         help="seconds to skip after each receiver's first row (default 10)")
     parser.add_argument("--window", type=float, default=60.0,
@@ -53,7 +52,7 @@ def main():
         d = d[keep]
         if d.size < 2:
             sys.exit(f"{path}: nothing left after the settle time")
-        loop = d["error_frames"] / args.sender_rate
+        loop = d["error_us"] * 1e-6
         clock = d["heard_local_s"] - d["heard_master_s"]
         logs.append({"path": path, "t": d["heard_master_s"], "loop": loop, "clock": clock, "true": clock + loop})
 

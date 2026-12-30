@@ -61,8 +61,7 @@ constexpr double kDefaultLatencyMs = 100.0;
 using PacketsReady = std::counting_semaphore<>;
 
 struct CaptureState {
-    unsigned int sampleRate = 0;
-    std::size_t bytesPerFrame = 0;
+    streaming::StreamFormat format;
     double latency = 0.0;               // L, seconds from capture to the receivers' speakers
     bool testSignal = false;            // send TestSignal in place of the input
 
@@ -104,7 +103,7 @@ void printSendStats(const SendStats& stats, const CaptureStats& capture) {
         if (s.timeFilter.framesPerPeriod() != 0) {
             ++s.session;
         }
-        s.timeFilter.configure(kBandwidth, frameCount, s.sampleRate, kStartBandwidth, kStartSeconds);
+        s.timeFilter.configure(kBandwidth, frameCount, s.format.sampleRate, kStartBandwidth, kStartSeconds);
         s.timeFilter.reset(t);
         return s.timeFilter.time();
     }
@@ -121,8 +120,8 @@ void onCapture(void* user, const void* input, ma_uint32 frameCount) {
     // First, so the timeline runs on through dropped packets.
     const double captured = trackCaptureClock(s, frameCount);
 
-    const std::size_t payload = kAudioPacketHeaderBytes + frameCount * s.bytesPerFrame;
-    if (payload > kMaxPayload) {
+    const std::size_t payload = frameCount * s.format.bytesPerFrame();
+    if (payload > streaming::kMaxAudioPayload) {
         s.stats->oversizePackets.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -135,6 +134,7 @@ void onCapture(void* user, const void* input, ma_uint32 frameCount) {
     }
 
     const streaming::AudioPacketHeader header{
+        .format  = s.format,
         .session = s.session,
         .seq     = s.sequence++,
         .frames  = frameCount,
@@ -147,13 +147,13 @@ void onCapture(void* user, const void* input, ma_uint32 frameCount) {
     std::uint8_t* pcm = slot->data.data() + kAudioPacketHeaderBytes;
     if (s.testSignal) {
         // The slot is a byte array: build the samples aside, then copy.
-        std::int16_t samples[kMaxPayload / sizeof(std::int16_t)];
+        std::int16_t samples[streaming::kMaxAudioPayload / sizeof(std::int16_t)];
         s.signal.fill(samples, frameCount);
-        std::memcpy(pcm, samples, frameCount * s.bytesPerFrame);
+        std::memcpy(pcm, samples, payload);
     } else {
-        std::memcpy(pcm, input, frameCount * s.bytesPerFrame);
+        std::memcpy(pcm, input, payload);
     }
-    slot->length = static_cast<std::uint32_t>(payload);
+    slot->length = static_cast<std::uint32_t>(kAudioPacketHeaderBytes + payload);
 
     s.ring->commit();
     s.ready->release();
@@ -373,16 +373,18 @@ int main(int argc, char** argv) {
         return exit_code::kAudio;
     }
     std::cout << "capture: " << recorder.channels() << " ch s16 @ " << recorder.sampleRate() << " Hz, "
-              << "latency " << opts.latencyMs << " ms (run the receiver with -s " << recorder.sampleRate() << ")\n";
+              << "latency " << opts.latencyMs << " ms\n";
 
     // Everything the audio callback touches has to be in place before start().
-    const std::size_t bytesPerFrame = recorder.bytesPerFrame();
-    if (kAudioPacketHeaderBytes + kPeriodSizeInFrames * bytesPerFrame > kMaxPayload) {
-        std::cerr << "Unsupported frame size: " << bytesPerFrame << " bytes, too large for a packet\n";
+    if (recorder.channels() > streaming::kMaxChannels) {
+        std::cerr << "The input device has " << recorder.channels() << " channels, more than the "
+                  << streaming::kMaxChannels << " a packet can carry\n";
         return exit_code::kAudio;
     }
-    state.sampleRate = recorder.sampleRate();
-    state.bytesPerFrame = bytesPerFrame;
+    state.format = {
+        .sampleRate = recorder.sampleRate(),
+        .channels = static_cast<std::uint8_t>(recorder.channels()),
+    };
     state.signal.configure(recorder.sampleRate(), recorder.channels());
     if (opts.testSignal) {
         std::cout << "sending the test signal instead of the input\n";

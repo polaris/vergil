@@ -3,13 +3,17 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+
+#include "audio_packet.h"
 
 constexpr std::size_t kSlots       = 32;    // ~170 ms of slack at 5.4 ms periods
-constexpr std::size_t kMaxPayload  = 8192;  // 240 frames * 8ch * f32 + header
+constexpr std::size_t kMaxDatagram = streaming::kAudioPacketHeaderBytes + streaming::kMaxAudioPayload;
 
 struct Slot {
     std::uint32_t length = 0;
-    std::array<std::uint8_t, kMaxPayload> data{};
+    std::array<std::uint8_t, kMaxDatagram> data{};
 };
  
 class PacketRing {

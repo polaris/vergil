@@ -26,6 +26,7 @@ class StatusReporter {
 public:
     using Clock = std::chrono::steady_clock;
     using SnapshotSource = std::function<ReceiverSnapshot()>;
+    using SnapshotObserver = std::function<void(const ReceiverSnapshot&)>;
 
     static constexpr auto kInterval = std::chrono::seconds(1);
 
@@ -38,6 +39,9 @@ public:
 
     StatusReporter(const StatusReporter&) = delete;
     StatusReporter& operator=(const StatusReporter&) = delete;
+
+    // Called with every snapshot, on the control thread. Set it before start().
+    void onSnapshot(SnapshotObserver observer);
 
     void start();
 
@@ -66,6 +70,7 @@ private:
     asio::steady_timer timer_;
     Clock::time_point next_;
     const SnapshotSource takeSnapshot_;
+    SnapshotObserver observer_;
     const PlaybackStats& playback_;
     const clocksync::ClockSync& clock_;
     const unsigned int nominalRate_;        // the sender's
