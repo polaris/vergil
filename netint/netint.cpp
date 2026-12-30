@@ -1,6 +1,7 @@
 #include "netint.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <ostream>
 #include <tuple>
@@ -168,6 +169,16 @@ void configureReceiver(asio::ip::udp::socket& socket,
     socket.bind(asio::ip::udp::endpoint(asio::ip::address_v4::any(), group.port()));
     socket.set_option(
         asio::ip::multicast::join_group(group.address().to_v4(), iface.address));
+#if defined(__linux__)
+    // By default Linux hands a socket the datagrams of every group that any
+    // socket on the host has joined, on whatever interface: a receiver would
+    // get another sender's packets, and nobody could tell where a control
+    // message came from.
+    const int all = 0;
+    if (::setsockopt(socket.native_handle(), IPPROTO_IP, IP_MULTICAST_ALL, &all, sizeof all) != 0) {
+        throw asio::system_error{asio::error_code{errno, asio::error::get_system_category()}, "IP_MULTICAST_ALL"};
+    }
+#endif
 }
 
 void configureBidirectional(asio::ip::udp::socket& socket,

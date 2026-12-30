@@ -6,8 +6,10 @@
 #include <iostream>
 
 #include <asio/buffer.hpp>
+#include <asio/steady_timer.hpp>
 
-std::optional<streaming::StreamFormat> waitForFormat(ControlLoop& loop, const StreamSource& source) {
+std::optional<streaming::StreamFormat> waitForFormat(
+    ControlLoop& loop, const StreamSource& source, std::optional<std::chrono::steady_clock::duration> timeout) {
     asio::ip::udp::socket socket{loop.io()};
     net::configureReceiver(socket, source.audio, source.iface);
 
@@ -37,7 +39,18 @@ std::optional<streaming::StreamFormat> waitForFormat(ControlLoop& loop, const St
         });
     };
     receive();
+
+    asio::steady_timer timer{loop.io()};
+    if (timeout) {
+        timer.expires_after(*timeout);
+        timer.async_wait([&loop](const asio::error_code& ec) {
+            if (!ec) {
+                loop.endPhase();
+            }
+        });
+    }
     loop.run();
+    timer.cancel();
 
     asio::error_code ignored;
     socket.close(ignored);

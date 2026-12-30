@@ -1,9 +1,12 @@
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <asio.hpp>
 #include <CLI/CLI.hpp>
@@ -15,12 +18,15 @@
 #include <miniaudio.h>
 
 #include "audio_context.h"
+#include "control_channel.h"
 #include "control_loop.h"
 #include "exit_codes.h"
 #include "format_probe.h"
+#include "gain.h"
 #include "netint.h"
 #include "playback_session.h"
 #include "playout_log.h"
+#include "receiver_agent.h"
 #include "stream_defaults.h"
 #include "stream_source.h"
 
@@ -41,9 +47,19 @@ struct Options {
     double outputLatencyMs = 0.0;
     std::string logPath;
     bool kernelTimestamps = false;
+    std::string name = control::defaultName();
+    unsigned int volume = 100;
+    std::string sender;
     std::string networkInterface;
-    std::string multicastGroup{streaming::kDefaultAudioGroup};
-    unsigned short multicastPort = streaming::kDefaultAudioPort;
+    // Any of these given: no waiting for a sender's announcement.
+    std::optional<std::string> multicastGroup;
+    std::optional<unsigned short> multicastPort;
+    std::optional<std::string> clockGroup;
+    std::optional<unsigned short> clockPort;
+
+    [[nodiscard]] bool fixedSource() const noexcept {
+        return multicastGroup || multicastPort || clockGroup || clockPort;
+    }
 };
 
 // Returns an exit code if the program should end here (--help, bad input),
@@ -73,10 +89,25 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
                    "Write when each callback is heard and how far off it plays to this CSV file");
     app.add_flag("--kernelTimestamps", opts.kernelTimestamps,
                  "Clock sync: stamp received messages in the kernel, if the system offers it");
-    app.add_option("-n,--networkInterface", opts.networkInterface, "Network interface");
-    app.add_option("-m,--multicastGroup", opts.multicastGroup, "Multicast group address")
-        ->check(CLI::ValidIPV4);
-    app.add_option("-p,--multicastPort", opts.multicastPort, "Multicast port");
+    app.add_option("--name", opts.name, "Name of this receiver, for vergil-ctl; the host name if not given")
+        ->check(CLI::Validator([](const std::string& name) {
+            return control::validName(name) ? std::string{} : std::string{"not a usable name"};
+        }, "NAME"));
+    app.add_option("--volume", opts.volume, "Volume to start with, in percent")
+        ->check(CLI::Range(0, 100));
+    app.add_option("-n,--networkInterface", opts.networkInterface,
+                   "Network interface; the one a sender is heard on if not given");
+    auto* sender = app.add_option("--sender", opts.sender, "Name of the sender to play; the first one found if not given");
+    app.add_option("-m,--multicastGroup", opts.multicastGroup,
+                   "Multicast group of the audio. With this or one of the next three, the receiver does not look for a sender")
+        ->check(CLI::ValidIPV4)
+        ->excludes(sender);
+    app.add_option("-p,--multicastPort", opts.multicastPort, "Multicast port of the audio")->excludes(sender);
+    app.add_option("--clockGroup", opts.clockGroup, "Multicast group of the clock sync")
+        ->check(CLI::ValidIPV4)
+        ->excludes(sender);
+    app.add_option("--clockPort", opts.clockPort, "Multicast port of the clock sync")->excludes(sender);
+    app.set_config("--config", "", "Read options from this file: one per line, as name = value");
 
     // What CLI11_PARSE expands to.
     try {
@@ -87,49 +118,86 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
     return std::nullopt;
 }
 
-// Where to listen. Throws StartupError if the interface cannot be told.
-StreamSource resolveSource(const Options& opts) {
+// A sender that announces itself but whose packets do not arrive may have
+// changed its groups: then it is looked up again.
+constexpr auto kFormatTimeout = std::chrono::seconds(5);
+
+// The source the options describe. Throws StartupError if the interface
+// cannot be told.
+StreamSource fixedSource(const Options& opts) {
     const auto iface = !opts.networkInterface.empty() ? net::find(opts.networkInterface) : net::selectDefault();
     if (!iface) {
         throw StartupError{exit_code::kNetwork, !opts.networkInterface.empty()
             ? "No such network interface: " + opts.networkInterface
             : "No network interface, or more than one: name one with -n"};
     }
-    std::cout << "Using network interface " << iface->name << " " << iface->address.to_string() << "\n";
+    const auto endpoint = [](const std::optional<std::string>& group, std::string_view defaultGroup,
+                             const std::optional<unsigned short>& port, unsigned short defaultPort) {
+        return udp::endpoint(asio::ip::make_address(group ? std::string_view{*group} : defaultGroup),
+                             port.value_or(defaultPort));
+    };
     return {
         .iface = *iface,
-        .audio = udp::endpoint(asio::ip::make_address(opts.multicastGroup), opts.multicastPort),
-        .clock = udp::endpoint(asio::ip::make_address(streaming::kClockGroup), streaming::kClockPort),
+        .audio = endpoint(opts.multicastGroup, streaming::kDefaultAudioGroup, opts.multicastPort, streaming::kDefaultAudioPort),
+        .clock = endpoint(opts.clockGroup, streaming::kDefaultClockGroup, opts.clockPort, streaming::kDefaultClockPort),
+        .sender = {},
     };
+}
+
+// Finds a sender. Nothing if the program is to shut down.
+std::optional<StreamSource> findSource(ReceiverAgent& agent, const Options& opts) {
+    if (opts.fixedSource()) {
+        return fixedSource(opts);
+    }
+    std::cout << "Looking for " << (opts.sender.empty() ? "a sender" : "the sender " + opts.sender) << std::endl;
+    return agent.waitForSender(opts.sender);
 }
 
 // Waits for a stream, plays it, and waits for the next, until a signal arrives.
 void receive(ControlLoop& loop, AudioContext& audio, const ma_device_id& device, const Options& opts,
              std::ostream* log) {
+    Gain gain{opts.volume};
+    ReceiverAgent agent{loop, {
+        .name = opts.name,
+        .interfaceName = opts.networkInterface,
+        .outputLatencyUs = static_cast<std::uint32_t>(std::lround(opts.outputLatencyMs * 1000.0)),
+    }, gain};
+    agent.start();
+
     while (!loop.shuttingDown()) {
-        const StreamSource source = resolveSource(opts);
-        std::cout << "Waiting for a stream on " << source.audio << "\n";
-        const auto format = waitForFormat(loop, source);
-        if (!format) {
+        const auto source = findSource(agent, opts);
+        if (!source) {
             return;
         }
+        std::cout << "Waiting for " << (source->sender.empty() ? "a stream" : "the stream of " + source->sender)
+                  << " on " << source->audio << " via " << source->iface.name << std::endl;
+        const auto format = waitForFormat(loop, *source, opts.fixedSource() ? std::nullopt : std::optional{kFormatTimeout});
+        if (!format) {
+            if (!loop.shuttingDown()) {
+                std::cerr << source->sender << " announces a stream, but none of its packets arrive\n";
+            }
+            continue;
+        }
 
-        const auto session = std::make_unique<PlaybackSession>(loop, audio, device, PlaybackSession::Config{
-            .source = source,
+        const auto session = std::make_unique<PlaybackSession>(loop, audio, device, gain, PlaybackSession::Config{
+            .source = *source,
             .format = *format,
             .periodSizeInFrames = opts.periodSizeInFrames,
             .outputLatencyMs = opts.outputLatencyMs,
             .kernelTimestamps = opts.kernelTimestamps,
             .log = log,
         });
-        switch (session->run()) {
+        agent.setPlaying(source->sender);
+        const PlaybackSession::End end = session->run();
+        agent.setWaiting();
+        switch (end) {
             case PlaybackSession::End::Shutdown:
                 return;
             case PlaybackSession::End::FormatChanged:
-                std::cout << "The sender changed the stream format\n";
+                std::cout << "The sender changed the stream format" << std::endl;
                 break;
             case PlaybackSession::End::StreamEnded:
-                std::cout << "The stream has ended\n";
+                std::cout << "The stream has ended" << std::endl;
                 break;
         }
     }
