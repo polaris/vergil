@@ -57,6 +57,7 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
     [F12], [Unter PulseAudio gingen beim Start Pakete verloren, solange das Gerät noch keine Callbacks lieferte.], [Noch nicht untersucht.], [offen],
     [F13], [Unter Windows machte ein Makro aus `windows.h` ein `std::max` unbrauchbar, und das Projekt ließ sich nicht bauen.], [`NOMINMAX` für das ganze Projekt. Die CI hat es gefunden.], [behoben],
     [F14], [Startete der Sender neu oder lief der Ring über, spielte der Empfänger Reste des alten Stroms nach der neuen Zeitachse.], [Wegwerfen, was vor der neuen Zeitachse liegt.], [behoben],
+    [F15], [Verlor die Soundkarte Ton, galt das 250 ms lang als Schluckauf. So lange spielte der Empfänger zur falschen Zeit.], [Auf den Abstand achten: Bleibt er 50 ms lang gleich, war es kein Schluckauf.], [behoben],
   ),
   caption: [Funde während der Entwicklung.],
 ) <tab-funde>
