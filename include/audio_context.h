@@ -3,12 +3,20 @@
 
 #include <miniaudio.h>
 
+#include <algorithm>
+#include <iterator>
 #include <optional>
 #include <ostream>
 #include <string>
 #include <vector>
 
 #include "device_select.h"
+
+// Pretend devices in place of the real ones, see pretend_device.h.
+struct SilentAudio {
+    bool enabled = false;
+    double driftPpm = 0.0;      // how fast the pretend devices' clock runs
+};
 
 class AudioContext {
 public:
@@ -19,14 +27,21 @@ public:
     AudioContext& operator=(const AudioContext&) = delete;
 
     // With `silent`, there is only a pretend device in each direction, which
-    // keeps time, captures silence and plays nothing: for tests without
-    // hardware. miniaudio also falls back to it on hosts without any audio.
-    bool init(bool silent = false) {
+    // keeps time, captures silence and plays nothing.
+    bool init(const SilentAudio& silent = {}) {
         if (initialised_) {
             return false;
         }
-        constexpr ma_backend kSilent[] = {ma_backend_null};
-        if (ma_context_init(silent ? kSilent : nullptr, silent ? 1 : 0, nullptr, &context_) != MA_SUCCESS) {
+        silent_ = silent;
+        if (silent_.enabled) {
+            constexpr char kName[] = "Silent device";
+            std::copy(std::begin(kName), std::end(kName), silentInfo_.name);
+            silentInfo_.isDefault = MA_TRUE;
+            playbackInfos_ = captureInfos_ = &silentInfo_;
+            playbackCount_ = captureCount_ = 1;
+            return true;
+        }
+        if (ma_context_init(nullptr, 0, nullptr, &context_) != MA_SUCCESS) {
             return false;
         }
         initialised_ = true;
@@ -70,6 +85,10 @@ public:
 
     void printPlayback(std::ostream& out) const { print(playbackInfos_, playbackCount_, out); }
     void printCapture(std::ostream& out) const { print(captureInfos_, captureCount_, out); }
+
+    const SilentAudio& silent() const {
+        return silent_;
+    }
 
     ma_context* handle() {
         return &context_;
@@ -137,6 +156,8 @@ private:
     }
 
     ma_context context_{};
+    SilentAudio silent_;
+    ma_device_info silentInfo_{};
     ma_device_info* playbackInfos_ = nullptr;
     ma_device_info* captureInfos_  = nullptr;
     ma_uint32 playbackCount_ = 0;

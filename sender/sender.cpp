@@ -214,7 +214,7 @@ struct Options {
     bool enumInterfaces = false;
     std::optional<ma_uint32> deviceIndex;
     std::string deviceName;
-    bool silentAudio = false;
+    SilentAudio silentAudio;
     double latencyMs = kDefaultLatencyMs;
     bool testSignal = false;
     bool kernelTimestamps = false;
@@ -236,8 +236,11 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
     app.add_option("--inputDevice", opts.deviceName,
                    "Name of the audio input device, or an unambiguous part of it; the default device if neither is given")
         ->excludes(index);
-    app.add_flag("--silentAudio", opts.silentAudio,
+    app.add_flag("--silentAudio", opts.silentAudio.enabled,
                  "Use a pretend device without any hardware behind it, for tests");
+    app.add_option("--silentAudioDrift", opts.silentAudio.driftPpm,
+                   "How fast the pretend device's clock runs, in ppm")
+        ->check(CLI::Range(-1000.0, 1000.0));
     app.add_option("-L,--latency", opts.latencyMs,
                    "Milliseconds from capture to the receivers' speakers, the same for every receiver")
         ->check(CLI::PositiveNumber);
@@ -341,6 +344,7 @@ int main(int argc, char** argv) {
     const auto origin = Clock::now();
 
     CaptureState state{
+        .format = {},           // once the device is open
         .latency = opts.latencyMs / 1000.0,
         .testSignal = opts.testSignal,
         .ring = &packetRing,
