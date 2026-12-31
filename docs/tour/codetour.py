@@ -310,8 +310,7 @@ Der Master schickt `Sync` um t1, sie kommt um t2 an. Der Slave schickt `DelayReq
 
 **Worauf achten**
 - **Start:** Von acht Messungen gewinnt die mit der kürzesten Laufzeit. Störungen verlängern einen Weg, sie verkürzen ihn nie. Die schnellste Messung ist also die am wenigsten gestörte.
-- **Sieb:** Jede Richtung hat ihre eigene Schwelle. Am schädlichsten ist eine Messung, bei der nur ein Weg gestört war, und im Mittel beider Wege fiele sie kaum auf.
-- **Zweifel:** Dauerte eine Messung länger als die schnellste im Fenster, kann ihr Offset um genau so viel falsch sein (`doubt`). Vom Fehler zählt nur, was darüber hinausgeht.
+- **Zweifel:** Dauerte eine Messung länger als die schnellste im Fenster, kann ihr Offset um genau so viel falsch sein (`doubt`). Vom Fehler zählt nur, was darüber hinausgeht. Weggeworfen wird keine: Auch eine langsame Messung kann zeigen, dass die Abbildung falsch ist.
 - **Regelung:** Die Abbildung ist ein Punkt mit einer Steigung (`skew`). Jede Messung verschiebt beides ein wenig, am Anfang mit großen Schritten, später mit kleinen.
 - **Sprung:** Fünf Fehler über 1 ms hintereinander, die keine Laufzeit erklärt, sind kein Rauschen. Dann beginnt der Servo von vorn.
 
@@ -319,12 +318,12 @@ Der Master schickt `Sync` um t1, sie kommt um t2 an. Der Slave schickt `DelayReq
 
 """ + run("the servo seeds from eight samples and picks the lowest delay") + """
 
-**Frage:** Warum gehen auch abgelehnte Messungen in das Fenster ein, aus dem die Schwelle berechnet wird?
+**Frage:** Warum gehen auch Messungen in das Fenster ein, die an der Abbildung nichts ändern?
 
 *Handbuch: Kapitel 5, Abschnitte „Der Servo“ und „Zustände“.*
 """),
     step("clocksync/clock_sync.cpp", "void ClockSync::updateMapping(", "13 · Der Seqlock: schreiben", """
-*Antwort zu 12:* Wird das Netz dauerhaft langsamer, müssen die Schwellen mitwachsen. Gingen nur angenommene Messungen ein, bliebe die Schwelle, wo sie war. Das Sieb würde dann alles ablehnen und nie wieder etwas durchlassen.
+*Antwort zu 12:* Wird das Netz dauerhaft langsamer, muss die kürzeste Laufzeit im Fenster mitwachsen. Fehlten dort die Messungen, die nichts ändern, bliebe für immer die alte stehen. Jede neue Messung gälte als zweifelhaft, und der Servo folgte der Uhr erst, wenn sie weit weggelaufen ist.
 
 ---
 

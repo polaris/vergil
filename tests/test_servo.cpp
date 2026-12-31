@@ -51,7 +51,7 @@ TEST_CASE("a fresh servo is unsynced", "[servo]") {
 
     REQUIRE(servo.state().value == State::Unsynced);
     REQUIRE_FALSE(servo.mapping().has_value());
-    REQUIRE(servo.rejected() == 0);
+    REQUIRE(servo.explained() == 0);
     REQUIRE(servo.tooSoon() == 0);
 }
 
@@ -91,7 +91,6 @@ TEST_CASE("the servo locks and converges on the injected skew", "[servo]") {
     }
 
     REQUIRE(servo.state().value == State::Locked);
-    REQUIRE(servo.rejected() == 0);
     REQUIRE(servo.tooSoon() == 0);
 
     const auto mapping = servo.mapping();
@@ -105,70 +104,25 @@ TEST_CASE("the servo locks and converges on the injected skew", "[servo]") {
     }
 }
 
-TEST_CASE("the gate is computed before it is in force", "[servo]") {
+TEST_CASE("the path delay is the quickest of the last 64 samples", "[servo]") {
     Servo servo;
-    servo.configure(0.5, 0.05);
-
-    // kMinForGate is 16. One sample is enough to produce a threshold, so the
-    // sentinel is gone long before anything is actually gated by it.
-    double local = 0.0;
-    servo.addSample(local, masterAt(local), 1ms);
-    local += kInterval;
-    REQUIRE(servo.gateThreshold() != std::chrono::nanoseconds::max());
-    REQUIRE_FALSE(servo.gateActive());
-
-    for (int i = 1; i < 15; ++i) {
-        servo.addSample(local, masterAt(local), 1ms);
+    double local = seed(servo, 3ms);
+    const auto add = [&](std::chrono::nanoseconds delay) {
+        servo.addSample(local, masterAt(local), delay);
         local += kInterval;
-    }
-    REQUIRE_FALSE(servo.gateActive());
+    };
+    REQUIRE(servo.pathDelay() == std::chrono::nanoseconds{3ms});
 
-    servo.addSample(local, masterAt(local), 1ms);
-    REQUIRE(servo.gateActive());
-}
-
-TEST_CASE("the delay gate rejects outliers once the window is large enough", "[servo]") {
-    Servo servo;
-    servo.configure(0.5, 0.05);
-
-    // Alternating delays give the window a known shape: min 1 ms, median 3 ms,
-    // so the gate should settle at min + 2*(median - min) == 5 ms.
-    double local = 0.0;
-    for (int i = 0; i < 28; ++i) {
-        servo.addSample(local, masterAt(local), (i % 2 == 0) ? 1ms : 3ms);
-        local += kInterval;
+    add(1ms);
+    for (int i = 0; i < 63; ++i) {
+        add(4ms);
+        REQUIRE(servo.pathDelay() == std::chrono::nanoseconds{1ms});
     }
 
-    REQUIRE(servo.rejected() == 0);
-    REQUIRE(servo.pathDelay() == std::chrono::nanoseconds{1ms});
-    REQUIRE(servo.gateThreshold() == std::chrono::nanoseconds{5ms});
-
-    SECTION("a sample inside the threshold is accepted") {
-        const auto before = servo.mapping();
-        REQUIRE(before.has_value());
-
-        servo.addSample(local, masterAt(local), 4ms);
-
-        REQUIRE(servo.rejected() == 0);
-        REQUIRE(servo.mapping()->localRef == Approx(local));
-        REQUIRE(servo.mapping()->localRef != Approx(before->localRef));
-    }
-
-    SECTION("a sample beyond the threshold is rejected and changes nothing") {
-        const auto before = servo.mapping();
-        REQUIRE(before.has_value());
-
-        // Grossly delayed, and carrying a master time that would wreck the
-        // mapping if it were let through.
-        servo.addSample(local, masterAt(local) + 0.5, 6ms);
-
-        REQUIRE(servo.rejected() == 1);
-        const auto after = servo.mapping();
-        REQUIRE(after.has_value());
-        REQUIRE(after->localRef == Approx(before->localRef));
-        REQUIRE(after->masterRef == Approx(before->masterRef));
-        REQUIRE(after->skew == Approx(before->skew));
-    }
+    // The way has become longer for good. Samples that changed nothing went
+    // into the window too, or the quick one would never leave it.
+    add(4ms);
+    REQUIRE(servo.pathDelay() == std::chrono::nanoseconds{4ms});
 }
 
 TEST_CASE("samples arriving too soon are counted and ignored", "[servo]") {
@@ -212,22 +166,22 @@ TEST_CASE("reset clears the mapping, the delay window and the counters", "[servo
         servo.addSample(local, masterAt(local), 1ms);
         local += kInterval;
     }
-    servo.addSample(local, masterAt(local), 50ms);   // rejected
+    const auto explained = servo.explained();
+    servo.addSample(local, masterAt(local), 50ms);   // too late to say anything
     local += kInterval;
     servo.addSample(local, masterAt(local), 1ms);
     servo.addSample(local + 0.001, masterAt(local), 1ms);  // too soon
 
-    REQUIRE(servo.rejected() == 1);
+    REQUIRE(servo.explained() > explained);
     REQUIRE(servo.tooSoon() == 1);
 
     servo.reset();
 
     REQUIRE_FALSE(servo.mapping().has_value());
     REQUIRE(servo.state().value == State::Unsynced);
-    REQUIRE(servo.rejected() == 0);
+    REQUIRE(servo.explained() == 0);
     REQUIRE(servo.tooSoon() == 0);
     REQUIRE(servo.pathDelay() == std::chrono::nanoseconds{0});
-    REQUIRE(servo.gateThreshold() == std::chrono::nanoseconds::max());
 }
 
 TEST_CASE("each fresh estimate gets a new generation", "[servo]") {

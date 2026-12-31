@@ -439,25 +439,24 @@ Der Ton liegt bereit. Jetzt muss jeder Frame den Lautsprecher zu seinem Zeitpunk
 
 #wo("clocksync/servo.cpp", "void Servo::addSample(")
 
-#vorab[Am Anfang der Funktion gehen beide Wege in je ein Fenster der letzten 64 Messungen:]
+#vorab[Am Anfang der Funktion gehen beide Wege und ihr Mittel, die Laufzeit, in je ein Fenster der letzten 64 Messungen:]
 
-#auszug("clocksync/servo.cpp", "legA_.add(a);", zeilen: 5)
+#auszug("clocksync/servo.cpp", "const auto delay = (a + b) / 2;", zeilen: 4)
 
-#vorab[Darauf folgen Start, Sieb und Regelung:]
+#vorab[Darauf folgen Start, Zweifel und Regelung:]
 
-#auszug("clocksync/servo.cpp", "// 2. seeding", bis: "state_.value = State::Locked;", markiert: ("std::min_element(", "a > legA_.threshold()", "const double doubt", "consecutiveLarge_ >= 5", "current_->masterRef = predicted + gainP * e;", "current_->skew     += gainI * e;"))
+#auszug("clocksync/servo.cpp", "// 2. seeding", bis: "state_.value = State::Locked;", markiert: ("std::min_element(", "const double doubt", "consecutiveLarge_ >= 5", "current_->masterRef = predicted + gainP * e;", "current_->skew     += gainI * e;"))
 
 #achten(
   [*Start:* Von acht Messungen gewinnt die mit der kürzesten Laufzeit. Störungen verlängern einen Weg, sie verkürzen ihn nie. Die schnellste Messung ist also die am wenigsten gestörte.],
-  [*Sieb:* Jede Richtung hat ihre eigene Schwelle. Am schädlichsten ist eine Messung, bei der nur ein Weg gestört war, und im Mittel beider Wege fiele sie kaum auf.],
-  [*Zweifel:* Dauerte eine Messung länger als die schnellste im Fenster, kann ihr Offset um genau so viel falsch sein (`doubt`). Vom Fehler zählt nur, was darüber hinausgeht.],
+  [*Zweifel:* Dauerte eine Messung länger als die schnellste im Fenster, kann ihr Offset um genau so viel falsch sein (`doubt`). Vom Fehler zählt nur, was darüber hinausgeht. Weggeworfen wird keine: Auch eine langsame Messung kann zeigen, dass die Abbildung falsch ist.],
   [*Regelung:* Die Abbildung ist ein Punkt mit einer Steigung (`skew`). Jede Messung verschiebt beides ein wenig. Am Anfang sind die Schritte groß, mit der Zeit werden sie kleiner.],
   [*Sprung:* Fünf Fehler über 1 ms hintereinander, die keine Laufzeit erklärt, sind kein Rauschen. Dann beginnt der Servo von vorn.],
 )
 
 #probieren[Drehe den Vergleich in `std::min_element` um (`x.delay > y.delay`) und starte `the servo seeds from eight samples and picks the lowest delay`. Der Test scheitert.]
 
-#frage(12)[Warum gehen auch abgelehnte Messungen in das Fenster ein, aus dem die Schwelle berechnet wird?]
+#frage(12)[Warum gehen auch Messungen in das Fenster ein, die an der Abbildung nichts ändern?]
 
 #handbuch[Kapitel 5, Abschnitte „Der Servo“ und „Zustände“.]
 
@@ -774,7 +773,7 @@ Synchronität hört man erst, wenn sie fehlt. Die letzten drei Stationen zeigen,
 #auszug("tests/test_stream_assembler.cpp", "TEST_CASE(\"a missing packet becomes silence once patience runs out\"", markiert: ("rig.send({0, 2, 3, 4, 5});", "values({-1, 2, 3, 4, 5, 6})", "reports[1].k == 2 * kFrames"))
 
 #achten(
-  [Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle 181 Tests in wenigen Sekunden.],
+  [Die Zeit ist eine Variable. `sendRaw` stellt sie um 5 ms weiter, ohne dass jemand wartet. So laufen alle 182 Tests in wenigen Sekunden.],
   [`rig.send({0, 2, 3, 4, 5})` ist der ganze Versuch: Paket 1 fehlt. Nach 15 ms wartet der Empfänger noch, nach 20 ms steht an seiner Stelle Stille (`-1`).],
   [Jedes Paket trägt seine Nummer als Ton. Am Inhalt des Rings sieht man deshalb, was wo gelandet ist.],
   [Geprüft wird auch die Zeitachse: Das Paket nach der Lücke steht genau zwei Pakete weit im Strom.],
@@ -869,7 +868,7 @@ Wer die Tour durch hat, sollte die folgenden Aufgaben ohne Blick in den Code lö
 
 #antwort(11)[$a = 105","2 - 100","0 = 5","2$ ms und $b = 110","3 - 115","1 = -4","8$ ms. Der Slave geht $(5","2 + 4","8) / 2 = 5","0$ ms vor, und ein Weg dauert $(5","2 - 4","8) / 2 = 0","2$ ms.]
 
-#antwort(12)[Wird das Netz dauerhaft langsamer, müssen die Schwellen mitwachsen. Gingen nur angenommene Messungen ein, bliebe die Schwelle, wo sie war. Das Sieb würde dann alles ablehnen und nie wieder etwas durchlassen.]
+#antwort(12)[Wird das Netz dauerhaft langsamer, muss die kürzeste Laufzeit im Fenster mitwachsen. Fehlten dort die Messungen, die nichts ändern, bliebe für immer die alte stehen. Jede neue Messung gälte als zweifelhaft, und der Servo folgte der Uhr erst, wenn sie weit weggelaufen ist.]
 
 #antwort(13)[Gefährlich ist nicht die eigene Dauer, sondern die des anderen. Unterbricht das Betriebssystem den Uhrenthread, während er den Mutex hält, wartet der Audiothread, bis dieser unwichtigere Thread wieder an der Reihe ist. Das kann viele Millisekunden dauern, und dann ist die Frist des Callbacks vorbei.]
 

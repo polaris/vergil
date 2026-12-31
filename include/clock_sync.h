@@ -20,11 +20,6 @@ enum class Role { Master, Slave };
 struct Stats {
     double offset        = 0.0;   // master - local, seconds
     double pathDelay     = 0.0;   // rolling minimum one-way delay, seconds
-    // Empty until the servo's delay window holds enough samples for the gate to
-    // be applied. A threshold is computed from the first sample on, but until
-    // the window fills nothing is rejected by it, so reporting it would read as
-    // a live rejection threshold that is not in force.
-    std::optional<double> gateThreshold;  // current outlier gate, seconds
     // 1 when locked, 0.5 while acquiring, decaying in holdover, 0 without a mapping.
     double quality       = 0.0;
 
@@ -46,7 +41,7 @@ struct Stats {
     double floorA           = 0.0;   // seconds, master -> slave
     double floorB           = 0.0;   // seconds, slave  -> master
 
-    std::uint64_t rejected  = 0;  // dropped by the delay gate
+    std::uint64_t explained = 0;  // changed nothing: the delay explains the error
     std::uint64_t tooSoon   = 0;  // sample interval implausibly short
     std::uint64_t unmatched = 0;  // DelayResp with no matching request
     std::uint64_t noSync    = 0;  // DelayResp before any Sync
@@ -63,7 +58,7 @@ struct Sample {
                           // field above, so it is -Stats::offset
     double skew;          // master seconds per local second, minus 1
 
-    std::uint64_t rejected;  // servo counters at the time of this sample
+    std::uint64_t explained;  // servo counters at the time of this sample
     std::uint64_t tooSoon;
 };
 
@@ -163,10 +158,8 @@ private:
     // calls stats(); mirror them into atomics rather than racing on the Servo
     // and TimestampedReceiver members directly.
     std::atomic<double> statPathDelay_{0.0};
-    std::atomic<double> statGate_{0.0};
-    std::atomic<bool> statGateSeeded_{false};
     std::atomic<double> statKernelLag_{0.0};
-    std::atomic<std::uint64_t> statRejected_{0};
+    std::atomic<std::uint64_t> statExplained_{0};
     std::atomic<std::uint64_t> statTooSoon_{0};
     std::atomic<bool> statKernelStamps_{false};
     std::atomic<State::Value> statState_{State::Unsynced};

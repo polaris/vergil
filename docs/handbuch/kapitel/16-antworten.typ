@@ -88,8 +88,8 @@ $(300 - 200) / 2 = 50$ µs, obwohl der wahre Offset null ist. Das ist der Fehler
 #fa(2)[Warum beginnt der Servo mit der Messung der kürzesten Laufzeit und nicht mit dem Mittelwert?][
 Störungen verlängern die Laufzeit immer, sie verkürzen sie nie. Die kürzeste Messung ist die am wenigsten gestörte; ein Mittelwert enthielte alle Störungen.
 ]
-#fa(3)[Warum hat jede Richtung ihr eigenes Sieb?][
-Schädlich sind Messungen, bei denen nur *ein* Weg gestört war. Im Mittel beider Wege fielen sie kaum auf.
+#fa(3)[Warum verwirft der Servo Messungen mit langer Laufzeit nicht einfach?][
+Auch eine langsame Messung kann zeigen, dass die Gerade falsch ist: wenn sie weiter danebenliegt, als ihre Laufzeit erklärt. Außerdem steckt in $a$ und $b$ auch der Offset. Ändert eine Uhr ihre Geschwindigkeit, sieht das für eine Grenze je Richtung wie ein längerer Weg aus, und gute Messungen fielen weg.
 ]
 #fa(4)[Was bedeutet `Holdover`, und warum spielt der Empfänger dabei weiter?][
 Seit über zwei Sekunden kam keine Messung. Die letzte Abbildung gilt weiter, weil Quarze ihre Geschwindigkeit nur langsam ändern.

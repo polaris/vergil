@@ -167,14 +167,10 @@ void ClockSync::reportStampMode() {
 
 void ClockSync::publishStats() {
     statPathDelay_.store(toSeconds(servo_.pathDelay()), std::memory_order_relaxed);
-    const bool gateSeeded = servo_.gateActive();
-    statGate_.store(gateSeeded ? toSeconds(servo_.gateThreshold()) : 0.0,
-                    std::memory_order_relaxed);
-    statGateSeeded_.store(gateSeeded, std::memory_order_relaxed);
     statKernelLag_.store(toSeconds(receiver_.kernelLag()), std::memory_order_relaxed);
     statFloorA_.store(toSeconds(servo_.floorA()), std::memory_order_relaxed);
     statFloorB_.store(toSeconds(servo_.floorB()), std::memory_order_relaxed);
-    statRejected_.store(servo_.rejected(), std::memory_order_relaxed);
+    statExplained_.store(servo_.explained(), std::memory_order_relaxed);
     statTooSoon_.store(servo_.tooSoon(), std::memory_order_relaxed);
     statKernelStamps_.store(receiver_.kernelTimestamps(), std::memory_order_relaxed);
     statState_.store(servo_.state().value, std::memory_order_relaxed);
@@ -186,14 +182,11 @@ void ClockSync::publishStats() {
         s.offset = m->masterRef - m->localRef;
     }
     s.pathDelay       = statPathDelay_.load(std::memory_order_relaxed);
-    if (statGateSeeded_.load(std::memory_order_relaxed)) {
-        s.gateThreshold = statGate_.load(std::memory_order_relaxed);
-    }
     s.kernelLag       = statKernelLag_.load(std::memory_order_relaxed);
     s.kernelTimestamps= statKernelStamps_.load(std::memory_order_relaxed);
     s.floorA          = statFloorA_.load(std::memory_order_relaxed);
     s.floorB          = statFloorB_.load(std::memory_order_relaxed);
-    s.rejected        = statRejected_.load(std::memory_order_relaxed);
+    s.explained       = statExplained_.load(std::memory_order_relaxed);
     s.tooSoon         = statTooSoon_.load(std::memory_order_relaxed);
     s.unmatched       = unmatched_.load(std::memory_order_relaxed);
     s.noSync          = noSync_.load(std::memory_order_relaxed);
@@ -294,7 +287,7 @@ void ClockSync::handleReceive(std::size_t n, Clock::time_point t) {
                         .delay        = toSeconds(delay),
                         .mappedOffset = -(mapping->masterRef - mapping->localRef),
                         .skew         = mapping->skew,
-                        .rejected     = servo_.rejected(),
+                        .explained    = servo_.explained(),
                         .tooSoon      = servo_.tooSoon(),
                     });
                 }
