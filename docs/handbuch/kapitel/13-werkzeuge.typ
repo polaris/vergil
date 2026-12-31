@@ -76,7 +76,7 @@ Der Test schlägt fehl, wenn Pakete fehlen, ein Ring leerläuft, sich ein Empfä
     [Sender neu gestartet, 550 ms Latenz], [350 ms lang Ton zur falschen Zeit], [kein falscher Ton],
     [Alle Programme beim Start immer wieder für 2–40 ms angehalten], [bis zu 5,4 ms daneben], [höchstens 0,9 ms],
     [ebenso, für bis zu 100 ms], [bis zu 35 ms daneben, 3,9 s lang über 5 ms], [höchstens 1,2 ms],
-    [Empfänger immer wieder 20–100 ms ohne Prozessor], [bis zu 69 ms daneben, 8,3 s lang über 5 ms], [höchstens 3,8 ms],
+    [Empfänger 30 s lang immer wieder 20–100 ms ohne Prozessor, 24 Versuche], [größter Fehler im Median 32 ms, höchstens 94 ms], [im Median 3,5 ms, höchstens 12,8 ms (F20 in @tab-funde)],
     [Die Uhr eines Empfängers geht plötzlich 400 ppm langsamer, 14 Versuche], [bis zu 3,4 ms daneben], [höchstens 0,21 ms],
     [Sie wird um 5 ms nachgestellt, wie von NTP (Zeitkonstante 8 s), 14 Versuche], [bis zu 2,5 ms daneben], [höchstens 0,20 ms],
     [Ein anderer Sender übernimmt, 18 Versuche], [5 bis 11 s kein Ton], [1,5 bis 2 s kein Ton],
@@ -86,11 +86,12 @@ Der Test schlägt fehl, wenn Pakete fehlen, ein Ring leerläuft, sich ein Empfä
   caption: [Messungen vom Dezember 2026. Alle liefen auf einem einzigen Rechner in Linux-Containern mit künstlichen Netzstörungen und ohne echte Soundkarten.],
 ) <tab-messwerte>
 
-Drei Dinge sind beim Lesen wichtig:
+Vier Dinge sind beim Lesen wichtig:
 
 - *Die Mikrosekunden gelten für diesen Aufbau.* Zwischen zwei echten Rechnern kommt der Fehler durch ungleiche Laufzeiten hinzu, und zwischen echten Soundkarten die Unsicherheit der Kalibrierung. Realistisch sind dort eher Zehntel Millisekunden.
 - *Die Werte streuen von Lauf zu Lauf.* Dass der Versuch mit Verlusten besser abschneidet als der ohne, ist Zufall und keine Eigenschaft der Fehlerkorrektur. Auch der Lauf mit 447 µs gehört dazu: Er blieb knapp unter der Grenze von 500 µs, und seine Ursache ist nicht untersucht.
 - *Die verstellten Uhren sind künstlich.* Eine vorgeladene Bibliothek ändert die Uhr eines einzelnen Empfängers oder des zweiten Senders. Ein echter NTP-Dienst war nicht beteiligt.
+- *Rund 0,8 ms gehören dem Aufbau.* So viel zu spät wacht die Attrappe der Soundkarte im Container immer auf. In den drei Zeilen mit immer wieder aufgehaltenen Programmen steckt das mit drin, bei den verstellten Uhren ist es abgezogen.
 
 Der Rechenaufwand war gering. Im Container brauchte der Sender etwa 4 % und ein Empfänger etwa 2,4 % eines Prozessorkerns.
 
