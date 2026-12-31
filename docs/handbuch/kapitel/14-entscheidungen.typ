@@ -61,7 +61,7 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
     [F15], [Verlor die Soundkarte Ton, galt das 250 ms lang als Schluckauf. So lange spielte der Empfänger zur falschen Zeit.], [Auf den Abstand achten: Bleibt er 50 ms lang gleich, war es kein Schluckauf.], [behoben],
     [F16], [War der Rechner beim Start stark ausgelastet, lag ein Empfänger sekundenlang 5 bis 70 ms daneben: Uhrenservo und Zeitfilter folgten auch verspäteten Ereignissen.], [Von einem Fehler zählt nur, was keine Verspätung erklärt (@kap-uhren-zweifel, @kap-sender-verspaetung).], [behoben],
     [F17], [Die angezeigte Laufzeit war falsch, sobald die Uhren verschieden schnell gingen: bei 100 ppm Unterschied −294 statt 100 µs.], [Hin- und Rückweg *derselben* Messung nehmen, nicht die schnellsten zweier verschiedener.], [behoben],
-    [F18], [Stellt NTP die Geschwindigkeit einer Uhr nach, hält das Sieb des Servos das für eine längere Laufzeit und verwirft gute Messungen. Simuliert: nach 100 ppm Änderung bis zu 0,8 ms daneben.], [Noch keine. Seit der Servo die Laufzeit selbst berücksichtigt, ist das Sieb vielleicht entbehrlich.], [offen],
+    [F18], [Stellte NTP die Geschwindigkeit einer Uhr nach, hielt der Servo das für eine längere Laufzeit und verwarf gute Messungen. Der Ton lag Millisekunden daneben. Übernahm ein anderer Sender, blieb er 5 bis 11 s weg.], [Nichts mehr verwerfen. Seit F16 berücksichtigt der Servo die Laufzeit selbst (@kap-uhren-zweifel).], [behoben],
     [F19], [Verlangt ein Gerät 4096 Frames auf einmal, kam die Linie des Zeitfilters nicht zur Ruhe. Simuliert: bis zu 80 ms daneben.], [Callbacks desselben Augenblicks als einen zählen.], [behoben],
   ),
   caption: [Funde während der Entwicklung.],
@@ -80,6 +80,8 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
 *Störungen haben eine Richtung.* Ein beschäftigter Rechner macht Pakete und Callbacks später, nie früher. Wer mittelt, als läge die Wahrheit in der Mitte, liegt deshalb daneben. F16 ließ sich erst beheben, als Servo und Zeitfilter „zu spät“ und „zu früh“ verschieden behandelten.
 
 *Eine Regel gegen Störungen auch ohne Störung prüfen.* Die erste Fassung der neuen Regel für das Zeitfilter bewährte sich auf dem ausgelasteten Rechner. Übersprang die Karte aber einmal 10 ms, lief die Linie davon und lag eine halbe Minute später 15 ms daneben. Eine andere Fassung hätte bei 4096 Frames je Abruf rund 700-mal in der Minute neu begonnen. Beides zeigten erst Simulationen mit ungestörten, aber ungewöhnlichen Geräten.
+
+*Alte Schutzregeln prüfen, wenn eine bessere dazukommt.* Das Sieb des Servos war begründet und hatte eigene Tests. Nach der Lösung für F16 schützte es vor nichts mehr: Von 16 203 aufgezeichneten Messungen lag keine um mehr als 0,5 ms weiter daneben, als ihre Laufzeit erklärt. Geschadet hat es weiterhin (F18).
 
 *Einem fehlgeschlagenen Test nicht vorschnell eine Ursache geben.* Als der Smoke-Test scheiterte (F11), lag der Verdacht „Last“ nahe. Belegt war er erst, als alte und neue Fassung nebeneinander liefen und ein Messprogramm *ohne* Vergil auf demselben Rechner Verzögerungen bis 306 ms zeigte. Beide Fassungen scheiterten, und beide bestanden, sobald die Last weg war.
 

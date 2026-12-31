@@ -9,8 +9,6 @@
 #include <functional>
 #include <iomanip>
 #include <iostream>
-#include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <CLI/CLI.hpp>
@@ -41,18 +39,9 @@ void drainSamples() {
                   << s.delay * 1e6 << " "         // delay, us
                   << s.mappedOffset * 1e6 << " "  // theta from mapping, us
                   << s.skew * 1e6 << " "          // ppm
-                  << s.rejected << " "            // increments on reject
+                  << s.explained << " "           // increments when the delay explains the error
                   << s.tooSoon << "\n";
     }
-}
-
-// The gate is empty until the servo has enough delay samples; a master never
-// feeds the servo, so for it this stays "-" for the whole run.
-std::string formatGate(const std::optional<double>& gate) {
-    if (!gate) return "-";
-    std::ostringstream out;
-    out << std::fixed << std::setprecision(3) << *gate * 1e6 << "us";
-    return out.str();
 }
 
 void printStatus(State state, const clocksync::Stats& s) {
@@ -61,10 +50,9 @@ void printStatus(State state, const clocksync::Stats& s) {
               << "  quality=" << s.quality
               << "  offset=" << s.offset * 1e6 << "us"
               << "  path=" << s.pathDelay * 1e6 << "us"
-              << "  gate=" << formatGate(s.gateThreshold)
               << "  stamps=" << (s.kernelTimestamps ? "kernel" : "user")
               << "  lag=" << s.kernelLag * 1e6 << "us"
-              << "  rejected=" << s.rejected
+              << "  explained=" << s.explained
               << "  tooSoon=" << s.tooSoon
               << "  unmatched=" << s.unmatched
               << "  noSync=" << s.noSync

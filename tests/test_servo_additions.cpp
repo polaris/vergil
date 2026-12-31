@@ -1,18 +1,20 @@
-// Coverage for what the two legs of an exchange say: the per-leg delay gate, and
-// how far off a delay can put a sample.
+// Coverage for what the two legs of an exchange say: how far off a delay can put
+// a sample, and what is left when the clocks themselves change.
 //
 // Every case in test_servo.cpp passes a single `delay`, so it goes through the
-// symmetric overload and a == b. With equal legs the two windows are identical
-// by construction, so none of those cases can reach the per-leg logic. These
-// do.
+// symmetric overload and a == b. Real legs differ: they contain the offset
+// between the clocks, and rarely take equally long. These cases make them the
+// way ClockSync does.
 
 #include "servo.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <random>
 
 using namespace std::chrono_literals;
@@ -27,71 +29,70 @@ constexpr double masterAt(double local) noexcept {
     return kOffset + local * (1.0 + kSkew);
 }
 
-/// One exchange, as ClockSync makes a sample of it: the master sends at `now`
-/// (master time), the message is `there` seconds under way and the answer
-/// `back` seconds. What one way takes longer than the other shifts the sample
-/// by half the difference, and the legs contain the offset between the clocks.
-void exchange(Servo& servo, double now, double there, double back, double skew = kSkew) {
-    const auto local = [skew](double master) { return (master - kOffset) / (1.0 + skew); };
+/// What a clock shows, for any moment of the time that passes for everyone.
+using Reading = std::function<double(double)>;
+
+/// One exchange, as ClockSync makes a sample of it: the master sends at `now`,
+/// the message is `there` seconds under way and the answer `back` seconds. What
+/// one way takes longer than the other shifts the sample by half the
+/// difference, and the legs contain the offset between the clocks.
+void exchange(Servo& servo, const Reading& master, const Reading& local, double now, double there, double back) {
     const auto ns = [](double seconds) {
         return std::chrono::nanoseconds{std::llround(seconds * 1e9)};
     };
     const double arrived = now + there;
     const double answered = arrived + 2e-3;
-    const double t2 = local(arrived);
-    const double t3 = local(answered);
-    const double t4 = answered + back;
-    servo.addSample((t2 + t3) / 2, (now + t4) / 2, ns(t2 - now), ns(t4 - t3));
+    const double t1 = master(now), t2 = local(arrived), t3 = local(answered), t4 = master(answered + back);
+    servo.addSample((t2 + t3) / 2, (t1 + t4) / 2, ns(t2 - t1), ns(t4 - t3));
 }
 
-/// How far the servo's master time is off at the master time `now`.
+/// How far the servo's master time is off at `now`.
+double errorAt(const Servo& servo, const Reading& master, const Reading& local, double now) {
+    return localToMaster(local(now), servo.mapping().value()) - master(now);
+}
+
+/// The usual pair: the master's clock shows the time, the local one runs at a
+/// slightly different rate.
+double masterClock(double now) { return now; }
+Reading localClock(double skew = kSkew) {
+    return [skew](double now) { return (now - kOffset) / (1.0 + skew); };
+}
+void exchange(Servo& servo, double now, double there, double back, double skew = kSkew) {
+    exchange(servo, masterClock, localClock(skew), now, there, back);
+}
 double errorAt(const Servo& servo, double now, double skew = kSkew) {
-    return localToMaster((now - kOffset) / (1.0 + skew), servo.mapping().value()) - now;
+    return errorAt(servo, masterClock, localClock(skew), now);
 }
 
 }  // namespace
 
-TEST_CASE("per-leg gate rejects an asymmetric sample the mean would pass",
-          "[servo][gate]") {
-    Servo servo;
-    servo.configure(0.5, 0.05);
+TEST_CASE("an exchange with one slow way changes nothing", "[servo]") {
+    // The harmful kind: 8 ms lost on one way put the sample 4 ms off. The delay
+    // shows the same 4 ms, so there is nothing left to correct.
+    for (const bool wayThere : {true, false}) {
+        CAPTURE(wayThere);
+        Servo servo;
+        servo.configure(0.5, 0.05);
+        double now = 5000.0;
+        for (int i = 0; i < 40; ++i, now += kInterval) exchange(servo, now, 1e-3, 1e-3);
+        const auto before = servo.mapping().value();
 
-    double local = 0.0;
-
-    // A steady symmetric baseline, long enough to arm the gate and settle both
-    // floors at 1 ms.
-    for (int i = 0; i < 40; ++i) {
-        servo.addSample(local, masterAt(local), 1ms, 1ms);
-        local += kInterval;
+        exchange(servo, now, wayThere ? 9e-3 : 1e-3, wayThere ? 1e-3 : 9e-3);
+        const auto after = servo.mapping().value();
+        CHECK(after.localRef > before.localRef);
+        CHECK(std::abs(after.masterRef - localToMaster(after.localRef, before)) < 1e-6);
+        CHECK(std::abs(after.skew - before.skew) < 1e-7);
     }
-    REQUIRE(servo.gateActive());
-    const auto rejectedBefore = servo.rejected();
-
-    // One leg at its floor, the other far above it. The mean is (1 + 9)/2 = 5 ms,
-    // which a gate on the average lets through; the per-leg gate sees leg B
-    // well outside its own threshold.
-    servo.addSample(local, masterAt(local), 1ms, 9ms);
-    local += kInterval;
-    CHECK(servo.rejected() == rejectedBefore + 1);
-
-    // The mirror image, so the test is not accidentally direction-specific.
-    servo.addSample(local, masterAt(local), 9ms, 1ms);
-    local += kInterval;
-    CHECK(servo.rejected() == rejectedBefore + 2);
-
-    // A symmetric sample at the floor still passes.
-    servo.addSample(local, masterAt(local), 1ms, 1ms);
-    CHECK(servo.rejected() == rejectedBefore + 2);
 }
 
-TEST_CASE("per-leg floors expose path asymmetry", "[servo][gate]") {
+TEST_CASE("per-leg floors expose path asymmetry", "[servo]") {
     Servo servo;
     servo.configure(0.5, 0.05);
 
     double local = 0.0;
 
-    // A constant 400 us asymmetry on every exchange. This is the shape the gate
-    // provably cannot remove -- it lives in the floors, not in the queueing
+    // A constant 400 us asymmetry on every exchange. This is the shape no choice
+    // of samples can remove -- it lives in the floors, not in the queueing
     // tail -- so floorA/floorB is the only way it becomes visible.
     for (int i = 0; i < 40; ++i) {
         servo.addSample(local, masterAt(local), 1000us, 1400us);
@@ -109,11 +110,11 @@ TEST_CASE("per-leg floors expose path asymmetry", "[servo][gate]") {
     CHECK(servo.pathDelay() == 1200us);
 }
 
-TEST_CASE("a message held up in the first seconds does not move the clock", "[servo][gate]") {
+TEST_CASE("a message held up in the first seconds does not move the clock", "[servo]") {
     // On a busy host a message may lie around for tens of milliseconds. In the
-    // first seconds the servo follows fast and the gate is not in force yet, so
-    // such a sample used to move the mapping by a third of its delay, and bend
-    // its rate by more than any clock is off.
+    // first seconds the servo follows fast, so such a sample used to move the
+    // mapping by a third of its delay, and bend its rate by more than any clock
+    // is off.
     for (const double heldUp : {0.04, 0.2}) {
         for (const bool wayThere : {true, false}) {
             for (int late = 8; late < 40; ++late) {
@@ -170,7 +171,7 @@ TEST_CASE("a sample that its delay explains changes nothing", "[servo]") {
         }
         local += 6 * kInterval;
         servo.addSample(local, kOffset + local + 1e-4, 1ms);
-        REQUIRE(servo.rejected() == 0);
+        REQUIRE(servo.explained() == static_cast<std::uint64_t>(explained));
         return localToMaster(local, servo.mapping().value()) - (kOffset + local);
     };
     CHECK(movedBy(0) > 5e-5);
@@ -216,6 +217,52 @@ TEST_CASE("the servo follows a clock through a network that delays at random", "
     REQUIRE(servo.state().value == State::Locked);
     REQUIRE(servo.mapping()->generation == 1);
     REQUIRE(std::sqrt(sum / count) < 5e-5);     // settled: 50 us
+}
+
+TEST_CASE("the servo follows a clock that changes its rate", "[servo]") {
+    // NTP corrects a clock by letting it run faster or slower for a while. One
+    // leg then grows from sample to sample and the other shrinks, as if one way
+    // had become longer. The samples are good, and never needed more.
+    for (const double change : {1e-4, -1e-4, 4e-4, -4e-4}) {
+        CAPTURE(change);
+        const Reading local = [change](double now) {
+            return now * (1.0 + kSkew) + std::max(0.0, now - 60.0) * change;
+        };
+        std::mt19937 rng{1};
+        std::exponential_distribution<double> jitter{1.0 / 2e-5};
+        Servo servo;
+        servo.configure(0.5, 0.05);
+        double worst = 0.0;
+        for (double now = 0.0; now < 100.0; now += kInterval) {
+            exchange(servo, masterClock, local, now, 1e-4 + jitter(rng), 1e-4 + jitter(rng));
+            if (now > 10.0) {
+                worst = std::max(worst, std::abs(errorAt(servo, masterClock, local, now + 0.1)));
+            }
+        }
+        // A loop of 0.05 Hz is about 1.5 s of the change behind at most.
+        CHECK(worst < 2.0 * std::abs(change));
+        REQUIRE(servo.mapping().has_value());
+        CHECK(servo.mapping()->generation == 1);
+    }
+}
+
+TEST_CASE("another master's clock is noticed after five samples", "[servo]") {
+    // Another host has taken over. The legs jump apart, by a little or by days.
+    for (const double jump : {0.005, -0.005, 3600.0, -3600.0}) {
+        CAPTURE(jump);
+        const Reading master = [jump](double now) { return now < 30.0 ? now : now + jump; };
+        Servo servo;
+        servo.configure(0.5, 0.05);
+        double now = 0.0;
+        for (; now < 30.0; now += kInterval) exchange(servo, master, localClock(), now, 1e-4, 1e-4);
+        REQUIRE(servo.state().value == State::Locked);
+
+        for (int i = 0; i < 5; ++i, now += kInterval) exchange(servo, master, localClock(), now, 1e-4, 1e-4);
+        CHECK(servo.state().value == State::Unsynced);
+        for (int i = 0; i < 8; ++i, now += kInterval) exchange(servo, master, localClock(), now, 1e-4, 1e-4);
+        REQUIRE(servo.mapping().has_value());
+        CHECK(std::abs(errorAt(servo, master, localClock(), now)) < 5e-5);
+    }
 }
 
 TEST_CASE("the path delay does not depend on the clocks", "[servo]") {

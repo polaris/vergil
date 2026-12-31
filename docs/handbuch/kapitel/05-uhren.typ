@@ -56,27 +56,22 @@ Einzelne Messungen streuen um viele Mikrosekunden, im WLAN um Millisekunden. Der
 
 Bevor geregelt werden kann, braucht es einen Anfangswert. Der Servo sammelt acht Messungen und nimmt die mit der *kürzesten* Laufzeit. Eine kurze Laufzeit heißt, dass das Paket nirgends warten musste, weder im Switch noch im Betriebssystem. Mittelwert oder Median wären schlechter: Verzögerungen gehen immer nur in eine Richtung, sie machen eine Messung nie zu schnell.
 
-=== Das Sieb: jede Richtung für sich
-
-Aus demselben Grund werden auch später Messungen verworfen, deren Laufzeit ungewöhnlich lang war. Über ein Fenster der letzten 64 Messungen bestimmt der Servo das Minimum und den Median. Die Grenze liegt beim Minimum plus dem doppelten Abstand zum Median:
-
-#auszug("clocksync/servo.cpp", "    floor_ = sorted[0];", bis: "        kGateK * static_cast<double>")
-
-Entscheidend ist, dass jede Richtung ihr *eigenes* Sieb hat. Eine Messung mit einem schnellen und einem langsamen Weg ist genau die schädliche, denn sie ist schief. Im Mittel beider Laufzeiten fiele sie kaum auf.
-
-#auszug("clocksync/servo.cpp", "    // Gate each direction against its own floor.", bis: "        return;", markiert: ("a > legA_.threshold()",))
-
-Auch verworfene Messungen gehen in das Fenster ein. Täten sie es nicht, würde nach einem dauerhaften Anstieg der Laufzeit jede Messung verworfen, für immer.
-
 === Was die Laufzeit erklärt, zählt nicht <kap-uhren-zweifel>
 
-Das Sieb arbeitet erst ab 16 Messungen, also nach zwei Sekunden. Gerade davor folgt der Servo aber am schnellsten. Auf einem ausgelasteten Rechner konnten aufgehaltene Messungen die Gerade deshalb um bis zu 57 ms verbiegen.
-
-Dabei verrät jede Messung selbst, wie weit ihr zu trauen ist. Dauert ein Weg um $d$ länger, wird die Laufzeit um $d\/2$ zu lang gemessen, und der Offset liegt um $d\/2$ daneben. Werden beide Wege aufgehalten, heben sich die Fehler im Offset teilweise auf, in der Laufzeit nie. Ein Offset ist also höchstens um so viel falsch, wie seine Laufzeit über der kürzesten im Fenster liegt. Bis dahin sagt eine Abweichung nichts über die Uhren. Nur was darüber hinausgeht, zählt:
+Auch danach verrät jede Messung selbst, wie weit ihr zu trauen ist. Dauert ein Weg um $d$ länger, wird die Laufzeit um $d\/2$ zu lang gemessen, und der Offset liegt um $d\/2$ daneben. Werden beide Wege aufgehalten, heben sich die Fehler im Offset teilweise auf, in der Laufzeit nie. Ein Offset ist also höchstens um so viel falsch, wie seine Laufzeit über der kürzesten der letzten 64 Messungen liegt. Bis dahin sagt eine Abweichung nichts über die Uhren. Nur was darüber hinausgeht, zählt:
 
 #auszug("clocksync/servo.cpp", "    const double predicted = localToMaster(localSeconds, *current_);", bis: "    const double e = std::copysign(", markiert: ("const double doubt",))
 
 Verloren geht dadurch nichts. Laufen die Uhren wirklich auseinander, wächst die Abweichung weiter, bis keine Laufzeit sie mehr erklärt.
+
+In das Fenster gehen alle Messungen ein, auch die ohne Aussage. Täten sie es nicht, stünde dort nach einem dauerhaften Anstieg der Laufzeit für immer die alte, kürzere, und jede neue Messung gälte als zweifelhaft.
+
+=== Warum es kein Sieb gibt
+
+Näher läge es, Messungen mit langer Laufzeit wegzuwerfen. Das tat der Servo anfangs auch, mit einer Grenze für jede Richtung. Daran waren zwei Dinge falsch:
+
+- *Das Sieb brauchte 16 Messungen Anlauf.* Gerade in diesen zwei Sekunden folgt der Servo am schnellsten. Auf einem ausgelasteten Rechner konnten aufgehaltene Messungen die Gerade um bis zu 57 ms verbiegen.
+- *Das Sieb verwechselte Uhr und Weg.* In $a$ und $b$ steckt nicht nur die Laufzeit, sondern auch der Offset. Stellt NTP die Geschwindigkeit einer Systemuhr nach, ändern sich beide, obwohl die Wege gleich lang bleiben. Das Sieb hielt das für eine längere Laufzeit und verwarf gute Messungen gerade dann, wenn sie gebraucht wurden. Ging eine Uhr plötzlich 400 ppm anders, lag der Ton bis zu 3,4 ms daneben. Ohne Sieb sind es 0,2 ms.
 
 === Die Regelung
 
@@ -88,7 +83,7 @@ Die Bandbreite fällt mit der Zeit von 0,5 Hz auf 0,05 Hz. Am Anfang lernt der S
 
 === Sprünge
 
-Springt die Uhr des Masters, etwa weil sein Rechner neu gestartet wurde oder ein anderer Sender übernimmt, liegen alle Messungen weit daneben. Als Sprung gilt, wenn fünf Messungen in Folge um mehr als 1 ms danebenliegen, ohne dass ihre Laufzeit das erklärt. Der Servo wirft seine Schätzung weg und beginnt von vorn. Jede neue Schätzung bekommt eine neue Nummer, die `generation`. Wer die Abbildung benutzt, erkennt daran, dass zwischen zwei Werten ein Sprung liegen kann, und richtet sich neu aus, statt ihm hinterherzuregeln (@kap-wiedergabe).
+Springt die Uhr des Masters, etwa weil sein Rechner neu gestartet wurde oder ein anderer Sender übernimmt, liegen alle Messungen weit daneben. Als Sprung gilt, wenn fünf Messungen in Folge um mehr als 1 ms danebenliegen, ohne dass ihre Laufzeit das erklärt. Der Servo wirft seine Schätzung weg und beginnt von vorn. Jede neue Schätzung bekommt eine neue Nummer, die `generation`. Wer die Abbildung benutzt, erkennt daran, dass zwischen zwei Werten ein Sprung liegen kann, und richtet sich neu aus, statt ihm hinterherzuregeln (@kap-wiedergabe). Gut eine halbe Sekunde dauert es, den Sprung zu erkennen, eine weitere bis zur neuen Schätzung.
 
 == Zustände <kap-uhren-zustaende>
 
@@ -141,7 +136,7 @@ Der Uhren-Thread schreibt die Abbildung, der Audiothread liest sie bei jedem Cal
 #fragen(
   [Der Hinweg eines Pakets dauert 300 µs, der Rückweg 200 µs, die Uhren gehen gleich. Welchen Offset misst der Slave?],
   [Warum beginnt der Servo mit der Messung der kürzesten Laufzeit und nicht mit dem Mittelwert?],
-  [Warum hat jede Richtung ihr eigenes Sieb?],
+  [Warum verwirft der Servo Messungen mit langer Laufzeit nicht einfach?],
   [Was bedeutet `Holdover`, und warum spielt der Empfänger dabei weiter?],
   [Warum werden Kernel-Zeitstempel nicht einfach geglaubt?],
   [Eine Messung liegt 3 ms neben der Vorhersage. Ihre Laufzeit war 4 ms länger als die kürzeste im Fenster. Was macht der Servo damit?],
