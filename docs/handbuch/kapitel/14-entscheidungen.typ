@@ -59,10 +59,11 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
     [F13], [Unter Windows machte ein Makro aus `windows.h` ein `std::max` unbrauchbar, und das Projekt ließ sich nicht bauen.], [`NOMINMAX` für das ganze Projekt. Die CI hat es gefunden.], [behoben],
     [F14], [Startete der Sender neu oder lief der Ring über, spielte der Empfänger Reste des alten Stroms nach der neuen Zeitachse.], [Wegwerfen, was vor der neuen Zeitachse liegt.], [behoben],
     [F15], [Verlor die Soundkarte Ton, galt das 250 ms lang als Schluckauf. So lange spielte der Empfänger zur falschen Zeit.], [Auf den Abstand achten: Bleibt er 50 ms lang gleich, war es kein Schluckauf.], [behoben],
-    [F16], [War der Rechner beim Start stark ausgelastet, lag ein Empfänger sekundenlang 5 bis 70 ms daneben: Uhrenservo und Zeitfilter folgten auch verspäteten Ereignissen.], [Von einem Fehler zählt nur, was keine Verspätung erklärt (@kap-uhren-zweifel, @kap-sender-verspaetung).], [behoben],
+    [F16], [War der Rechner beim Start stark ausgelastet, lag ein Empfänger sekundenlang 5 bis 90 ms daneben: Uhrenservo und Zeitfilter folgten auch verspäteten Ereignissen.], [Von einem Fehler zählt nur, was keine Verspätung erklärt (@kap-uhren-zweifel, @kap-sender-verspaetung).], [behoben],
     [F17], [Die angezeigte Laufzeit war falsch, sobald die Uhren verschieden schnell gingen: bei 100 ppm Unterschied −294 statt 100 µs.], [Hin- und Rückweg *derselben* Messung nehmen, nicht die schnellsten zweier verschiedener.], [behoben],
     [F18], [Stellte NTP die Geschwindigkeit einer Uhr nach, hielt der Servo das für eine längere Laufzeit und verwarf gute Messungen. Der Ton lag Millisekunden daneben. Übernahm ein anderer Sender, blieb er 5 bis 11 s weg.], [Nichts mehr verwerfen. Seit F16 berücksichtigt der Servo die Laufzeit selbst (@kap-uhren-zweifel).], [behoben],
     [F19], [Verlangt ein Gerät 4096 Frames auf einmal, kam die Linie des Zeitfilters nicht zur Ruhe. Simuliert: bis zu 80 ms daneben.], [Callbacks desselben Augenblicks als einen zählen.], [behoben],
+    [F20], [Bekommt ein Empfänger auf Dauer kaum Prozessorzeit, kommen nur 15 % der Callbacks pünktlich. Die Linie des Zeitfilters schwingt dann nach dem Start langsam aus. Sechs von 24 Empfängern lagen so über 5 ms daneben, höchstens 12,8 ms und bis zu 23 s lang.], [Noch keine. Pünktlichen Callbacks mehr Gewicht zu geben machte es in der Simulation schlimmer.], [offen],
   ),
   caption: [Funde während der Entwicklung.],
 ) <tab-funde>
@@ -82,6 +83,8 @@ Dieses Kapitel sammelt, was sonst über das Handbuch verstreut ist: welche Entsc
 *Eine Regel gegen Störungen auch ohne Störung prüfen.* Die erste Fassung der neuen Regel für das Zeitfilter bewährte sich auf dem ausgelasteten Rechner. Übersprang die Karte aber einmal 10 ms, lief die Linie davon und lag eine halbe Minute später 15 ms daneben. Eine andere Fassung hätte bei 4096 Frames je Abruf rund 700-mal in der Minute neu begonnen. Beides zeigten erst Simulationen mit ungestörten, aber ungewöhnlichen Geräten.
 
 *Alte Schutzregeln prüfen, wenn eine bessere dazukommt.* Das Sieb des Servos war begründet und hatte eigene Tests. Nach der Lösung für F16 schützte es vor nichts mehr: Von 16 203 aufgezeichneten Messungen lag keine um mehr als 0,5 ms weiter daneben, als ihre Laufzeit erklärt. Geschadet hat es weiterhin (F18).
+
+*Ein Höchstwert aus zwei Versuchen ist keiner.* Für F16 stand in diesem Handbuch zuerst „höchstens 3,8 ms“, gemessen an zwei Empfängern über 13 Sekunden. Mit 24 Empfängern über 30 Sekunden waren es 12,8 ms, und F20 kam ans Licht. Der Median lag dagegen fast genau dort, wo der angebliche Höchstwert gestanden hatte.
 
 *Einem fehlgeschlagenen Test nicht vorschnell eine Ursache geben.* Als der Smoke-Test scheiterte (F11), lag der Verdacht „Last“ nahe. Belegt war er erst, als alte und neue Fassung nebeneinander liefen und ein Messprogramm *ohne* Vergil auf demselben Rechner Verzögerungen bis 306 ms zeigte. Beide Fassungen scheiterten, und beide bestanden, sobald die Last weg war.
 
